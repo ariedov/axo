@@ -135,8 +135,6 @@ class S {
   );
   static String get markVerified => _t('Позначити виконаним', 'Mark verified');
   static String get markReady => _t('Позначити готовим', 'Mark ready');
-  static String get backToPending =>
-      _t('Повернути в очікування', 'Back to pending');
   static String get editTask => _t('Редагувати завдання', 'Edit task');
   static String statusChanged(String title, TaskStatus status) =>
       '$title: ${statusLabel(status).toLowerCase()}';

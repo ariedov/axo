@@ -205,20 +205,16 @@ class _ChildScreenState extends State<ChildScreen> {
                 enabled: row.status != TaskStatus.verified,
                 onTap: () => Navigator.of(context).pop(_TaskAction.verify),
               ),
-              ListTile(
-                key: const Key('action-ready'),
-                leading: const Icon(Icons.flag_rounded, color: AxoColors.ink),
-                title: Text(S.markReady),
-                enabled: row.status != TaskStatus.submitted,
-                onTap: () => Navigator.of(context).pop(_TaskAction.ready),
-              ),
-              ListTile(
-                key: const Key('action-pending'),
-                leading: const Icon(Icons.undo_rounded),
-                title: Text(S.backToPending),
-                enabled: row.status != TaskStatus.pending,
-                onTap: () => Navigator.of(context).pop(_TaskAction.pending),
-              ),
+              // Only upward moves are offered. The child's phone merges
+              // verified > submitted > pending and never demotes, so a
+              // send-back here would revert on the next sync.
+              if (row.status == TaskStatus.pending)
+                ListTile(
+                  key: const Key('action-ready'),
+                  leading: const Icon(Icons.flag_rounded, color: AxoColors.ink),
+                  title: Text(S.markReady),
+                  onTap: () => Navigator.of(context).pop(_TaskAction.ready),
+                ),
               if (task != null)
                 ListTile(
                   key: const Key('action-edit'),
@@ -237,8 +233,6 @@ class _ChildScreenState extends State<ChildScreen> {
         await _changeStatus(row, TaskStatus.verified);
       case _TaskAction.ready:
         await _changeStatus(row, TaskStatus.submitted);
-      case _TaskAction.pending:
-        await _changeStatus(row, TaskStatus.pending);
       case _TaskAction.edit:
         if (task != null) await _editTask(task);
     }
@@ -493,7 +487,7 @@ class _ChildScreenState extends State<ChildScreen> {
   }
 }
 
-enum _TaskAction { verify, ready, pending, edit }
+enum _TaskAction { verify, ready, edit }
 
 class _Section extends StatelessWidget {
   const _Section({

@@ -132,7 +132,7 @@ void main() {
             recordId: 'r-a',
             taskId: 'a',
             day: today,
-            status: TaskStatus.verified,
+            status: TaskStatus.pending,
             title: 'Brush teeth',
           ),
         ],
@@ -243,4 +243,59 @@ void main() {
     expect(find.text('Enter a name.'), findsOneWidget);
     expect(api.renamedTo, isNull);
   });
+
+  testWidgets('a verified task offers no downward status moves', (
+    tester,
+  ) async {
+    // The child's phone merges verified > submitted > pending upwards only,
+    // so a send-back or a "ready" here would undo itself on the next sync.
+    final api = _statusApi(TaskStatus.verified);
+    await tester.pumpWidget(_wrap(api));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('task-a')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('action-pending')), findsNothing);
+    expect(find.byKey(const Key('action-ready')), findsNothing);
+  });
+
+  testWidgets('a submitted task can only move up', (tester) async {
+    final api = _statusApi(TaskStatus.submitted);
+    await tester.pumpWidget(_wrap(api));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('task-a')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('action-pending')), findsNothing);
+    expect(find.byKey(const Key('action-ready')), findsNothing);
+    expect(find.byKey(const Key('action-verify')), findsOneWidget);
+  });
+
+  testWidgets('a pending task can still be marked ready', (tester) async {
+    final api = _statusApi(TaskStatus.pending);
+    await tester.pumpWidget(_wrap(api));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('task-a')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('action-pending')), findsNothing);
+    expect(find.byKey(const Key('action-ready')), findsOneWidget);
+  });
 }
+
+FakeAxoApi _statusApi(TaskStatus status) => FakeAxoApi(
+  tasks: {
+    'dev1': [_task('a', 'Brush teeth')],
+  },
+  statuses: {
+    'dev1': [
+      TaskStatusRow(
+        recordId: 'r-a',
+        taskId: 'a',
+        day: dayKey(DateTime.now()),
+        status: status,
+        title: 'Brush teeth',
+      ),
+    ],
+  },
+);
