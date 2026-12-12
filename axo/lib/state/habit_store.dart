@@ -1495,8 +1495,12 @@ class HabitStore extends ChangeNotifier {
 
   Future<void> importBackup(BackupSnapshot snapshot) async {
     final rollback = exportBackup();
+    final days = mergedDays(
+      onPhone: rollback.allTaskDays,
+      inFile: snapshot.allTaskDays,
+    );
     try {
-      await _writeBackup(snapshot);
+      await _writeBackup(snapshot, days: days);
       await load();
     } catch (_) {
       try {
@@ -1507,6 +1511,47 @@ class HabitStore extends ChangeNotifier {
       } catch (_) {}
       rethrow;
     }
+  }
+
+  /// Restoring a backup must not throw away work the phone already has.
+  ///
+  /// A file can be older than the phone, or come from an app version that did
+  /// not keep every day, so a plain replace silently blanks finished days: the
+  /// day is either dropped or rebuilt from the newest day's template as
+  /// pending. Nothing is deleted: a day the file does not know stays, a task
+  /// the file does not carry stays too, and when both sides know a task the
+  /// higher status wins, the same rule a refresh uses. On a fresh phone the two
+  /// lists hold the same ids, so the union only shows up where the tasks really
+  /// did differ.
+  static Map<String, TaskSnapshot> mergedDays({
+    required Map<String, TaskSnapshot> onPhone,
+    required Map<String, TaskSnapshot> inFile,
+  }) {
+    final merged = Map<String, TaskSnapshot>.of(onPhone);
+    for (final entry in inFile.entries) {
+      final mine = merged[entry.key];
+      if (mine == null) {
+        merged[entry.key] = entry.value;
+        continue;
+      }
+      final fromFile = {for (final task in entry.value.tasks) task.id: task};
+      final tasks = <HabitTask>[];
+      for (final task in mine.tasks) {
+        final other = fromFile.remove(task.id);
+        tasks.add(
+          other == null
+              ? task
+              : other.copyWith(
+                  status: task.status.index >= other.status.index
+                      ? task.status
+                      : other.status,
+                ),
+        );
+      }
+      tasks.addAll(fromFile.values);
+      merged[entry.key] = TaskSnapshot(day: entry.key, tasks: tasks);
+    }
+    return merged;
   }
 
   // ------------------------------------------------------- parent backend
@@ -1919,9 +1964,12 @@ class HabitStore extends ChangeNotifier {
     return value;
   }
 
-  Future<void> _writeBackup(BackupSnapshot snapshot) async {
+  Future<void> _writeBackup(
+    BackupSnapshot snapshot, {
+    Map<String, TaskSnapshot>? days,
+  }) async {
     await pointsRepo.setTotal(snapshot.points);
-    await taskRepo.replaceAll(snapshot.allTaskDays);
+    await taskRepo.replaceAll(days ?? snapshot.allTaskDays);
     await goalRepo.save(snapshot.goals);
     await historyRepo.save(snapshot.history);
     await gamePlays.save(snapshot.plays);

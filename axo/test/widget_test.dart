@@ -1012,7 +1012,8 @@ void main() {
     );
   });
 
-  test('import backup replaces family data and keeps the password', () async {
+  test('import restores family data but keeps tasks the phone already has',
+      () async {
     final source = testStore(
       points: 40,
       password: 'secret-pass',
@@ -1048,7 +1049,9 @@ void main() {
 
     expect(target.parentPassword, 'keep-me');
     expect(target.totalPoints, 43);
-    expect(target.tasks.single.id, 'bed');
+    // Import adds the file's tasks to the day instead of replacing it, so the
+    // task the phone already had is still there, in front.
+    expect(target.tasks.map((task) => task.id), ['other', 'bed']);
     expect(target.goals.single.id, 'ice');
     expect(target.goals.single.isCompleted, isTrue);
     expect(target.playsUsed(AppConfig.timesTablesGame), 1);
@@ -1162,7 +1165,15 @@ void main() {
     );
     await target.load();
     await target.importBackup(restored);
+    // The file's tasks join the day the phone already has: import never drops
+    // a task, so the phone's own one keeps its place in front.
+    expect(target.dailyTasks.map((task) => task.id), [
+      'other',
+      'bed',
+      'homework',
+    ]);
     expect(target.dailyTasks.map((task) => task.weekdays), [
+      const <int>[],
       const <int>[],
       const [DateTime.saturday, DateTime.sunday],
     ]);

@@ -524,12 +524,12 @@ class S {
     'Це не файл Аксо, або він з новішої версії додатка',
     'This is not an Axo file, or it is from a newer version of the app',
   );
-  static String get importReplaceTitle => _t('Замінити дані?', 'Replace data?');
+  static String get importReplaceTitle => _t('Відновити дані?', 'Restore data?');
   static String get importReplaceBody => _t(
-    'Усі поточні бали, завдання, цілі та історія на цьому телефоні будуть замінені даними з файлу. Пароль лишиться той самий. Це не можна скасувати.',
-    'All current points, tasks, goals, and history on this phone will be replaced with the data from the file. The password stays the same. This cannot be undone.',
+    'Бали, цілі та історія візьмуться з файлу. Дні й завдання, які вже є на цьому телефоні, залишаться, а виконане завдання не стане невиконаним. Пароль лишиться той самий.',
+    'Points, goals and history come from the file. Days and tasks already on this phone stay, and a finished task never goes back to unfinished. The password stays the same.',
   );
-  static String get importConfirm => _t('Замінити', 'Replace');
+  static String get importConfirm => _t('Відновити', 'Restore');
   static String get importDone => _t('Дані відновлено', 'Data restored');
   static String get importSuccessTitle =>
       _t('Дані відновлено', 'Data restored');
