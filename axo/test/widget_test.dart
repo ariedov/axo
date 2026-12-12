@@ -105,11 +105,13 @@ HabitStore testStore({
   Locale? deviceLocale,
   AxoSyncRepository? syncRepo,
   AxoApi Function(Uri server)? apiFactory,
+  Map<String, TaskSnapshot>? days,
 }) {
   return HabitStore(
     pointsRepo: pointsRepo ?? InMemoryPointsRepository(points),
     taskRepo: InMemoryTaskRepository(
       TaskSnapshot(day: todayStamp(now?.call()), tasks: tasks),
+      days: days,
       now: now,
     ),
     parentAuth: InMemoryParentAuth(password),
@@ -6860,6 +6862,84 @@ void main() {
     expect(store.sync.serverUri, AppConfig.defaultServerUri);
     expect(find.text(AppConfig.defaultServerUri.authority), findsOneWidget);
     expect(find.byKey(const Key('sync-send')), findsOneWidget);
+  });
+
+  testWidgets('a day verified on refresh shows its own completion dialog', (
+    tester,
+  ) async {
+    const yesterday = '2026-12-11';
+    final client = MockClient((request) async {
+      if (request.url.path == '/api/axo/changes') {
+        return http.Response(
+          jsonEncode({
+            'serverTime': '2026-12-12T08:30:00Z',
+            'tasks': <Object>[],
+            'taskStatuses': [
+              {'taskId': 'mon-1', 'day': yesterday, 'status': 'verified'},
+              {'taskId': 'mon-2', 'day': yesterday, 'status': 'verified'},
+            ],
+          }),
+          200,
+          headers: {'content-type': 'application/json'},
+        );
+      }
+      return http.Response(
+        '{}',
+        200,
+        headers: {'content-type': 'application/json'},
+      );
+    });
+    final store = testStore(
+      now: () => DateTime(2026, 12, 12, 10, 30),
+      syncRepo: InMemoryAxoSyncRepository(
+        const AxoSyncSnapshot(
+          server: 'https://axo.example.com',
+          deviceId: 'dev1',
+        ),
+        'axo_test',
+      ),
+      apiFactory: (server) => AxoApi(server: server, client: client),
+      days: {
+        yesterday: const TaskSnapshot(
+          day: yesterday,
+          tasks: [
+            HabitTask(
+              id: 'mon-1',
+              title: 'Полити квіти',
+              points: 3,
+              icon: 'star',
+              status: TaskStatus.submitted,
+            ),
+            HabitTask(
+              id: 'mon-2',
+              title: 'Скласти рюкзак',
+              points: 2,
+              icon: 'bag',
+              status: TaskStatus.submitted,
+            ),
+          ],
+        ),
+      },
+    );
+    await store.load();
+    await tester.pumpWidget(AxolotlApp(store: store));
+    // The mascot keeps animating, so settle by hand rather than waiting for a
+    // quiet frame.
+    for (var i = 0; i < 5; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+
+    expect(find.byKey(const Key('completion-bonus-dialog')), findsOneWidget);
+    expect(find.byKey(const Key('completion-bonus-day')), findsOneWidget);
+    expect(find.textContaining('11 грудня'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('completion-bonus-ok')));
+    for (var i = 0; i < 5; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+
+    expect(find.byKey(const Key('completion-bonus-dialog')), findsNothing);
+    expect(store.pendingDayBonuses, isEmpty);
   });
 
   testWidgets('parent settings are grouped into labelled sections', (

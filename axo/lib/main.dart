@@ -29,6 +29,7 @@ import 'data/strikes_repository.dart';
 import 'data/task_repository.dart';
 import 'data/timer_repository.dart';
 import 'screens/home_screen.dart';
+import 'widgets/completion_bonus_dialog.dart';
 import 'strings.dart';
 import 'screens/onboarding_screen.dart';
 import 'state/habit_scope.dart';
@@ -177,12 +178,14 @@ class _AxolotlAppState extends State<AxolotlApp> with WidgetsBindingObserver {
   final _messenger = GlobalKey<ScaffoldMessengerState>();
   StreamSubscription<Uri>? _linkSubscription;
   bool _linkDialogOpen = false;
+  bool _dayBonusDialogOpen = false;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     widget.store.addListener(_offerPendingConnect);
+    widget.store.addListener(_offerDayBonuses);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       unawaited(widget.store.syncReminders());
       unawaited(_listenForLinks());
@@ -193,6 +196,7 @@ class _AxolotlAppState extends State<AxolotlApp> with WidgetsBindingObserver {
   @override
   void dispose() {
     widget.store.removeListener(_offerPendingConnect);
+    widget.store.removeListener(_offerDayBonuses);
     unawaited(_linkSubscription?.cancel());
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
@@ -227,6 +231,31 @@ class _AxolotlAppState extends State<AxolotlApp> with WidgetsBindingObserver {
         return;
       }
       unawaited(_confirmConnect(request));
+    });
+  }
+
+  /// A refresh can finish days the parent verified in their app. Show the same
+  /// completion dialog the live flow shows, once per day, oldest first.
+  void _offerDayBonuses() {
+    if (_dayBonusDialogOpen || widget.store.pendingDayBonuses.isEmpty) return;
+    _dayBonusDialogOpen = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      try {
+        while (mounted && widget.store.pendingDayBonuses.isNotEmpty) {
+          final bonus = widget.store.pendingDayBonuses.first;
+          final context = _navigator.currentContext;
+          if (context == null) break;
+          await showCompletionBonusDialog(
+            context,
+            points: bonus.points,
+            streakPoints: bonus.streakPoints,
+            day: bonus.day,
+          );
+          widget.store.dismissDayBonus(bonus);
+        }
+      } finally {
+        _dayBonusDialogOpen = false;
+      }
     });
   }
 

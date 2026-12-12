@@ -131,6 +131,7 @@ Future<void> showCompletionBonusDialog(
   BuildContext context, {
   required int points,
   int streakPoints = 0,
+  String? day,
 }) {
   final streak = streakPoints < 0
       ? 0
@@ -154,6 +155,19 @@ Future<void> showCompletionBonusDialog(
               textAlign: TextAlign.center,
               style: TextStyle(fontWeight: FontWeight.w900, fontSize: 22),
             ),
+            if (day != null) ...[
+              const SizedBox(height: 4),
+              Text(
+                S.completionBonusDay(day),
+                key: const Key('completion-bonus-day'),
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  fontWeight: FontWeight.w800,
+                  fontSize: 15,
+                  color: AppColors.tealDark,
+                ),
+              ),
+            ],
             const SizedBox(height: 8),
             if (base > 0)
               Text(

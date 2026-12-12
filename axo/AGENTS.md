@@ -56,6 +56,8 @@ Contract: `../backend/docs/API.md`. Privacy copy (`S.privacyBody`, `docs/privacy
 
 ## UI / assets
 
+A parent can verify days that are already over, and a refresh then finishes them. `_applyRemoteStatuses` awards the task points, runs `_maybeAwardCompletionBonus` for that day and pushes a `CompletedDayBonus` onto `store.pendingDayBonuses`; the app (`_offerDayBonuses` in main.dart) shows the usual completion dialog once per day, naming it via `S.completionBonusDay`, and calls `dismissDayBonus`. Points are already in `totalPoints` when the dialog shows, and `history.bonusOn` keeps a second refresh from awarding again. Past days never take a send-back from the parent — only `verified`.
+
 Strikes are the one thing the parent app may change: a parent writes a `strike_commands` row (add/clear), the kid app applies it in `_applyStrikeCommands` through `addStrike`/`clearStrikes` so penalty points and Axo's reaction stay identical, remembers the id in `StrikeSnapshot.appliedCommands` so a lost ack cannot apply it twice, then acks via `POST /api/axo/strikes/applied`. Never write `device_state.strikes` from the server — the kid app owns that row. A linked app also polls `/api/axo/changes` every `HabitStore.syncPollInterval` (5 min) while in the foreground, so a strike lands without a restart.
 
 Every event the parent app shows is uploaded as soon as it happens: `_scheduleUpload()` (debounced ~300 ms, hash-deduped) is called from `tryAwardGamePlay` for games, `saveDayHighlight` for good things, and all five timer transitions (start/pause/resume/abandon/complete). A new user-visible action that changes `gamePlays`, `history.highlights` or `timer` must call `_scheduleUpload()` too, or the parent app lags until the next sync.

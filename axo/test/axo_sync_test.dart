@@ -24,6 +24,7 @@ HabitStore buildStore({
   AxoSyncRepository? syncRepo,
   AxoApi Function(Uri server)? apiFactory,
   List<HabitTask> tasks = const [],
+  Map<String, TaskSnapshot> days = const {},
   int points = 0,
   DateTime Function()? now,
 }) {
@@ -31,6 +32,7 @@ HabitStore buildStore({
     pointsRepo: InMemoryPointsRepository(points),
     taskRepo: InMemoryTaskRepository(
       TaskSnapshot(day: _today, tasks: tasks),
+      days: days,
       now: () => _now,
     ),
     parentAuth: InMemoryParentAuth('4826'),
@@ -378,7 +380,12 @@ void main() {
       final task = store.tasks.single;
       expect(task.title, 'Почистити зуби (нове)');
       expect(task.isVerified, isTrue);
-      expect(store.totalPoints, 5);
+      // The parent's last verification also completes the day, so the phone
+      // owes the child the completion bonus and its dialog.
+      final bonus = store.pendingDayBonuses.single;
+      expect(bonus.day, _today);
+      expect(bonus.points, greaterThan(0));
+      expect(store.totalPoints, 5 + bonus.points);
       expect(store.lastAppliedTasks, 2);
       expect(store.lastAppliedStatuses, 1);
       expect(store.sync.lastSyncedAt, DateTime.utc(2026, 12, 12, 8, 30));
@@ -420,7 +427,10 @@ void main() {
         await store.syncNow();
         await store.syncNow();
 
-        expect(store.totalPoints, 4);
+        // The day's bonus is awarded once, with the verification, not again on
+        // the second sync.
+        expect(store.pendingDayBonuses, hasLength(1));
+        expect(store.totalPoints, 4 + store.pendingDayBonuses.single.points);
         expect(backend.changeSince.first, isNull);
         expect(backend.changeSince.last, '2026-12-12T08:30:00.000Z');
       },
@@ -763,6 +773,172 @@ void main() {
       expect(store.strikes, AppConfig.strikesToPenalty);
       expect(store.totalPoints, 20 - AppConfig.defaultPenaltyPoints);
       expect(store.lastAppliedStrikes, 3);
+    });
+  });
+  group('days verified by a parent', () {
+    const yesterday = '2026-12-11';
+
+    HabitStore buildStoreWithPastDay(FakeBackend backend) {
+      return buildStore(
+        syncRepo: InMemoryAxoSyncRepository(
+          AxoSyncSnapshot(server: 'https://axo.example.com', deviceId: 'dev1'),
+          'axo_test',
+        ),
+        apiFactory: backend.api,
+        days: {
+          yesterday: const TaskSnapshot(
+            day: yesterday,
+            tasks: [
+              HabitTask(
+                id: 'mon-1',
+                title: 'Полити квіти',
+                points: 3,
+                icon: 'star',
+                status: TaskStatus.submitted,
+              ),
+              HabitTask(
+                id: 'mon-2',
+                title: 'Скласти рюкзак',
+                points: 2,
+                icon: 'bag',
+                status: TaskStatus.submitted,
+              ),
+            ],
+          ),
+        },
+      );
+    }
+
+    FakeBackend backendWith(List<Map<String, dynamic>> statuses) => FakeBackend(
+      changes: {
+        'serverTime': '2026-12-12T08:30:00Z',
+        'tasks': <Object>[],
+        'taskStatuses': statuses,
+      },
+    );
+
+    test('a fully verified earlier day awards its bonus and asks for a dialog', () async {
+      final backend = backendWith([
+        {'taskId': 'mon-1', 'day': yesterday, 'status': 'verified'},
+        {'taskId': 'mon-2', 'day': yesterday, 'status': 'verified'},
+      ]);
+      final store = buildStoreWithPastDay(backend);
+      await store.load();
+
+      await store.syncNow();
+
+      expect(store.tasksOn(yesterday).every((task) => task.isVerified), isTrue);
+      final bonus = store.pendingDayBonuses.single;
+      expect(bonus.day, yesterday);
+      // Base bonus plus the one-day streak the verified day itself starts.
+      expect(
+        bonus.points,
+        AppConfig.defaultCompletionBonusPoints + AppConfig.streakBonusPerDay,
+      );
+      expect(bonus.streakPoints, AppConfig.streakBonusPerDay);
+      expect(store.totalPoints, 5 + bonus.points);
+    });
+
+    test('queues one dialog per day, oldest first', () async {
+      const earlier = '2026-12-10';
+      final backend = FakeBackend(
+        changes: {
+          'serverTime': '2026-12-12T08:30:00Z',
+          'tasks': <Object>[],
+          'taskStatuses': [
+            {'taskId': 'wed-1', 'day': earlier, 'status': 'verified'},
+            {'taskId': 'thu-1', 'day': yesterday, 'status': 'verified'},
+          ],
+        },
+      );
+      final store = buildStore(
+        syncRepo: InMemoryAxoSyncRepository(
+          AxoSyncSnapshot(server: 'https://axo.example.com', deviceId: 'dev1'),
+          'axo_test',
+        ),
+        apiFactory: backend.api,
+        days: {
+          earlier: const TaskSnapshot(
+            day: earlier,
+            tasks: [
+              HabitTask(
+                id: 'wed-1',
+                title: 'Прибрати стіл',
+                points: 2,
+                icon: 'star',
+                status: TaskStatus.submitted,
+              ),
+            ],
+          ),
+          yesterday: const TaskSnapshot(
+            day: yesterday,
+            tasks: [
+              HabitTask(
+                id: 'thu-1',
+                title: 'Полити квіти',
+                points: 2,
+                icon: 'star',
+                status: TaskStatus.submitted,
+              ),
+            ],
+          ),
+        },
+      );
+      await store.load();
+
+      await store.syncNow();
+
+      expect(
+        store.pendingDayBonuses.map((bonus) => bonus.day),
+        [earlier, yesterday],
+      );
+    });
+
+    test('a day with one task still waiting gets no dialog', () async {
+      final backend = backendWith([
+        {'taskId': 'mon-1', 'day': yesterday, 'status': 'verified'},
+      ]);
+      final store = buildStoreWithPastDay(backend);
+      await store.load();
+
+      await store.syncNow();
+
+      expect(store.pendingDayBonuses, isEmpty);
+      expect(store.totalPoints, 3);
+    });
+
+    test('a second refresh does not award or ask again', () async {
+      final backend = backendWith([
+        {'taskId': 'mon-1', 'day': yesterday, 'status': 'verified'},
+        {'taskId': 'mon-2', 'day': yesterday, 'status': 'verified'},
+      ]);
+      final store = buildStoreWithPastDay(backend);
+      await store.load();
+      await store.syncNow();
+      final points = store.totalPoints;
+      store.dismissDayBonus(store.pendingDayBonuses.single);
+      expect(store.pendingDayBonuses, isEmpty);
+
+      await store.syncNow();
+
+      expect(store.pendingDayBonuses, isEmpty);
+      expect(store.totalPoints, points);
+    });
+
+    test('dismissing the dialog keeps the points it announced', () async {
+      final backend = backendWith([
+        {'taskId': 'mon-1', 'day': yesterday, 'status': 'verified'},
+        {'taskId': 'mon-2', 'day': yesterday, 'status': 'verified'},
+      ]);
+      final store = buildStoreWithPastDay(backend);
+      await store.load();
+      await store.syncNow();
+      final points = store.totalPoints;
+
+      store.dismissDayBonus(store.pendingDayBonuses.single);
+
+      expect(store.pendingDayBonuses, isEmpty);
+      expect(store.totalPoints, points);
     });
   });
 }

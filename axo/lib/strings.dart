@@ -438,6 +438,21 @@ class S {
     return tiers[tier - 1];
   }
 
+  /// Which day the completion dialog is about: "День: середа, 10 грудня".
+  static String completionBonusDay(String stamp) {
+    final parts = stamp.split('-');
+    final year = parts.length == 3 ? int.tryParse(parts[0]) : null;
+    final month = parts.length == 3 ? int.tryParse(parts[1]) : null;
+    final day = parts.length == 3 ? int.tryParse(parts[2]) : null;
+    if (year == null || month == null || day == null) {
+      return _t('День: невідомий', 'Day: unknown');
+    }
+    return _t(
+      'День: ${longDate(DateTime(year, month, day))}',
+      'Day: ${longDate(DateTime(year, month, day))}',
+    );
+  }
+
   static String completionBonusEarned(int n) => _t(
     'Аксо пишається тобою! Ось ще ${pointsWord(n)}.',
     'Axo is proud of you! You earned ${pointsWord(n)} more.',

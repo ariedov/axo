@@ -35,6 +35,23 @@ import '../data/timer_repository.dart';
 import '../data/today.dart';
 import '../strings.dart';
 
+/// A day that became fully verified on the parent's side, with the points the
+/// completion bonus awarded for it.
+class CompletedDayBonus {
+  const CompletedDayBonus({
+    required this.day,
+    required this.points,
+    this.streakPoints = 0,
+  });
+
+  /// `YYYY-MM-DD` of the day that got verified.
+  final String day;
+
+  /// Bonus plus streak points, exactly what the live dialog would show.
+  final int points;
+  final int streakPoints;
+}
+
 class HabitStore extends ChangeNotifier {
   HabitStore({
     required this.pointsRepo,
@@ -178,9 +195,19 @@ class HabitStore extends ChangeNotifier {
   AxoLinkRequest? pendingConnect;
   bool syncing = false;
   AxoSyncFailure? syncFailure;
+  /// Completed days the parent verified while the child was not looking. Each
+  /// one gets the usual completion dialog, naming the day.
+  final List<CompletedDayBonus> pendingDayBonuses = [];
+
   int lastAppliedTasks = 0;
   int lastAppliedStatuses = 0;
   int lastAppliedStrikes = 0;
+
+  /// Removes a shown bonus dialog; the points are already in [totalPoints].
+  void dismissDayBonus(CompletedDayBonus bonus) {
+    if (!pendingDayBonuses.remove(bonus)) return;
+    notifyListeners();
+  }
 
   Duration get playLimitWindow => Duration(minutes: playLimitMinutes);
 
@@ -1811,18 +1838,43 @@ class HabitStore extends ChangeNotifier {
     final today = todayStamp(now());
     var applied = 0;
     for (final row in rows) {
-      if (row.day != today) continue;
-      final task = _localTask(row.taskId);
+      final isToday = row.day == today;
+      // A parent may also verify a day that is already over. Those days only
+      // take a verification: sending a task back would rewrite settled points.
+      if (!isToday && row.status != 'verified') continue;
+      final task = _taskOn(row.taskId, isToday ? null : row.day);
       if (task == null) continue;
       switch (row.status) {
         case 'verified':
           if (task.isVerified) continue;
+          final wasComplete = _mandatoryComplete(isToday ? null : row.day);
           await _awardPoints(amount: task.points, taskId: task.id);
           await _update(
             task.id,
             (item) => item.copyWith(status: TaskStatus.verified),
+            day: isToday ? null : row.day,
           );
-          await _recordAxo(AxoAction.verify);
+          if (isToday) {
+            await _recordAxo(AxoAction.verify);
+          }
+          final bonus = await _maybeAwardCompletionBonus(
+            day: isToday ? null : row.day,
+            wasComplete: wasComplete,
+          );
+          if (bonus > 0) {
+            // The child was not on this screen when the parent finished the
+            // day, so the app owes them the same dialog it shows live, naming
+            // the day that got verified.
+            pendingDayBonuses.add(
+              CompletedDayBonus(
+                day: row.day,
+                points: bonus,
+                streakPoints: lastStreakBonus,
+              ),
+            );
+            pendingHighlightDay = null;
+            notifyListeners();
+          }
         case 'submitted':
           if (task.isSubmitted || task.isVerified) continue;
           await _update(
