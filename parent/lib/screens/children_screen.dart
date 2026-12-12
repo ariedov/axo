@@ -30,6 +30,7 @@ class _ChildrenScreenState extends State<ChildrenScreen> {
   bool _loading = true;
   String? _error;
   List<_ChildCard> _cards = const [];
+  Family? _family;
 
   @override
   void initState() {
@@ -43,6 +44,7 @@ class _ChildrenScreenState extends State<ChildrenScreen> {
       _error = null;
     });
     try {
+      final family = await widget.api.fetchFamily();
       final devices = await widget.api.fetchDevices();
       final today = dayKey(DateTime.now());
       final cards = await Future.wait([
@@ -63,6 +65,7 @@ class _ChildrenScreenState extends State<ChildrenScreen> {
       if (!mounted) return;
       setState(() {
         _cards = cards;
+        _family = family;
         _loading = false;
       });
     } on AxoApiException catch (error) {
@@ -129,7 +132,23 @@ class _ChildrenScreenState extends State<ChildrenScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: Text(S.myChildren),
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(S.myChildren),
+            if (_family != null)
+              Text(
+                _family!.name,
+                key: const Key('family-name'),
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w500,
+                  color: AxoColors.muted,
+                ),
+              ),
+          ],
+        ),
         actions: [
           const LanguageButton(),
           IconButton(
@@ -179,6 +198,33 @@ class _ChildrenScreenState extends State<ChildrenScreen> {
               _load();
             },
             child: Text(S.tryAgain),
+          ),
+        ],
+      );
+    }
+    if (_family == null) {
+      return ListView(
+        padding: const EdgeInsets.all(24),
+        children: [
+          const SizedBox(height: 60),
+          const Icon(
+            Icons.family_restroom_rounded,
+            size: 64,
+            color: AxoColors.pink,
+          ),
+          const SizedBox(height: 16),
+          Text(
+            S.noFamilyYet,
+            key: const Key('no-family'),
+            textAlign: TextAlign.center,
+            style: Theme.of(context).textTheme.titleLarge
+                ?.copyWith(fontWeight: FontWeight.w800),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            S.noFamilyHint,
+            textAlign: TextAlign.center,
+            style: TextStyle(color: AxoColors.muted),
           ),
         ],
       );

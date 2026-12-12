@@ -15,6 +15,33 @@ Widget _wrap(FakeAxoApi api) {
 }
 
 void main() {
+  testWidgets('shows the family name above the children', (tester) async {
+    final api = FakeAxoApi(
+      family: const Family(id: 'fam1', name: 'The Smiths'),
+      devices: const [ChildDevice(id: 'dev1', name: 'Mia')],
+    );
+
+    await tester.pumpWidget(_wrap(api));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('family-name')), findsOneWidget);
+    expect(find.text('The Smiths'), findsOneWidget);
+    expect(find.byKey(const Key('no-family')), findsNothing);
+  });
+
+  testWidgets('a parent without a family is told so instead of a blank list', (
+    tester,
+  ) async {
+    final api = FakeAxoApi(family: null, devices: const []);
+
+    await tester.pumpWidget(_wrap(api));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('no-family')), findsOneWidget);
+    expect(find.byKey(const Key('family-name')), findsNothing);
+    expect(find.byKey(const Key('link-child-cta')), findsNothing);
+  });
+
   testWidgets('shows a card per child with points and today progress', (
     tester,
   ) async {

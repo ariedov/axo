@@ -16,11 +16,22 @@ make build                     # -> ./axo-backend
 
 First start applies the schema migration and serves the dashboard at `/_/`.
 
-Parent accounts are created by hand (public signup is disabled on purpose):
+Parent accounts are created by hand (public signup is disabled on purpose).
+Parents and children live in families: one family can have several parents and
+several child devices, and a family only ever sees its own children.
 
 ```bash
-./axo-backend parent:create dad@example.com 'a-long-password' --name David
+./axo-backend family:create "Dleibovych family"      # -> family id
+./axo-backend parent:create dad@example.com 'a-long-password' --name David --family=<id>
+./axo-backend parent:create mom@example.com 'a-long-password' --name Olena --family=<id>
+./axo-backend family:add other@example.com <id>      # move an existing account
+./axo-backend family:show <id>                       # parents and children
 ```
+
+`parent:create` without `--family` starts a new family named after the parent,
+which is the right thing for a single-parent household. Signing in as either
+parent shows the same children; a parent from another family sees none of them
+(the collection rules filter on `@request.auth.family`).
 
 Flags:
 

@@ -1,5 +1,21 @@
 import 'util/dates.dart';
 
+/// The household a parent account belongs to.
+///
+/// Several parents share one family and see the same children; another
+/// family's children are invisible to them on the server.
+class Family {
+  const Family({required this.id, required this.name});
+
+  final String id;
+  final String name;
+
+  factory Family.fromJson(Map<String, dynamic> json) => Family(
+    id: json['id']?.toString() ?? '',
+    name: json['name']?.toString() ?? '',
+  );
+}
+
 /// One child Axo instance linked to the signed-in parent.
 class ChildDevice {
   const ChildDevice({

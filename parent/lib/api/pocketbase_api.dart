@@ -58,6 +58,16 @@ class PocketBaseAxoApi implements AxoApi {
   }
 
   @override
+  Future<Family?> fetchFamily() async {
+    final familyId = _pb.authStore.record?.get<String>('family') ?? '';
+    if (familyId.isEmpty) return null;
+    final record = await _guard(
+      () => _pb.collection('families').getOne(familyId),
+    );
+    return Family.fromJson(record.data);
+  }
+
+  @override
   Future<List<ChildDevice>> fetchDevices() async {
     final records = await _guard(
       () => _pb.collection('devices').getFullList(sort: 'name'),

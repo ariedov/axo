@@ -5,6 +5,7 @@ import 'package:axo_parent/util/dates.dart';
 /// An in-memory backend so widget tests never touch the network.
 class FakeAxoApi implements AxoApi {
   FakeAxoApi({
+    this.family = const Family(id: 'fam1', name: 'The Smiths'),
     this.devices = const [],
     this.states = const {},
     this.tasks = const {},
@@ -13,6 +14,7 @@ class FakeAxoApi implements AxoApi {
     this.signInError,
   });
 
+  Family? family;
   List<ChildDevice> devices;
   Map<String, DeviceState> states;
   Map<String, List<AxoTask>> tasks;
@@ -43,6 +45,9 @@ class FakeAxoApi implements AxoApi {
   String? accountEmail;
 
   String get today => dayKey(DateTime.now());
+
+  @override
+  Future<Family?> fetchFamily() async => family;
 
   @override
   Future<void> signIn({required String email, required String password}) async {

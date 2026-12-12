@@ -33,6 +33,25 @@ code=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$BASE/api/collections/use
   -d '{"email":"nobody@example.com","password":"Whatever-123456","passwordConfirm":"Whatever-123456"}')
 [ "$code" = "403" ] || { echo "expected 403, got $code"; exit 1; }
 
+say "family for $PARENT_EMAIL"
+FAMILY=$(curl -sf -X POST "$BASE/api/collections/families/records" \
+  -H "Authorization: $ADMIN_TOKEN" -H 'Content-Type: application/json' \
+  -d "{\"name\":\"Smoke $STAMP\"}" | json .id)
+curl -sf -X PATCH "$BASE/api/collections/users/records/$(curl -sf "$BASE/api/collections/users/records?filter=email='$PARENT_EMAIL'" \
+  -H "Authorization: $ADMIN_TOKEN" | json '.items[0].id')" \
+  -H "Authorization: $ADMIN_TOKEN" -H 'Content-Type: application/json' \
+  -d "{\"family\":\"$FAMILY\"}" >/dev/null
+
+say "a parent without a family cannot show a code"
+NOFAM_EMAIL="smoke-nofam-$STAMP@axo.local"
+curl -sf -X POST "$BASE/api/collections/users/records" -H "Authorization: $ADMIN_TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d "{\"email\":\"$NOFAM_EMAIL\",\"password\":\"$PARENT_PASS\",\"passwordConfirm\":\"$PARENT_PASS\"}" >/dev/null
+NOFAM_TOKEN=$(curl -sf -X POST "$BASE/api/collections/users/auth-with-password" \
+  -H 'Content-Type: application/json' -d "{\"identity\":\"$NOFAM_EMAIL\",\"password\":\"$PARENT_PASS\"}" | json .token)
+code=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$BASE/api/axo/link/new" -H "Authorization: $NOFAM_TOKEN")
+[ "$code" = "403" ] || { echo "expected 403 for a parent without a family, got $code"; exit 1; }
+
 say "link code + claim"
 LINK=$(curl -sf -X POST "$BASE/api/axo/link/new" -H "Authorization: $PARENT_TOKEN")
 CODE=$(echo "$LINK" | json .code)
@@ -72,7 +91,17 @@ CHANGES=$(curl -sf "$BASE/api/axo/changes?since=2000-01-01T00:00:00Z" -H "Author
 echo "$CHANGES" | jq -e '[.taskStatuses[] | select(.updatedBy == "parent" and .status == "verified")] | length > 0' >/dev/null \
   || { echo "changes did not include the parent verification"; exit 1; }
 
-say "another account cannot see the device"
+say "a second parent of the same family sees the device"
+CO_EMAIL="smoke-co-$STAMP@axo.local"
+curl -sf -X POST "$BASE/api/collections/users/records" -H "Authorization: $ADMIN_TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d "{\"email\":\"$CO_EMAIL\",\"password\":\"$PARENT_PASS\",\"passwordConfirm\":\"$PARENT_PASS\",\"family\":\"$FAMILY\"}" >/dev/null
+CO_TOKEN=$(curl -sf -X POST "$BASE/api/collections/users/auth-with-password" \
+  -H 'Content-Type: application/json' -d "{\"identity\":\"$CO_EMAIL\",\"password\":\"$PARENT_PASS\"}" | json .token)
+COUNT=$(curl -sf "$BASE/api/collections/devices/records" -H "Authorization: $CO_TOKEN" | json '.items | length')
+[ "$COUNT" = "1" ] || { echo "co-parent cannot see the shared child"; exit 1; }
+
+say "another family cannot see the device"
 OTHER_EMAIL="smoke-other-$STAMP@axo.local"
 curl -sf -X POST "$BASE/api/collections/users/records" -H "Authorization: $ADMIN_TOKEN" \
   -H 'Content-Type: application/json' \
@@ -80,6 +109,12 @@ curl -sf -X POST "$BASE/api/collections/users/records" -H "Authorization: $ADMIN
 OTHER_TOKEN=$(curl -sf -X POST "$BASE/api/collections/users/auth-with-password" \
   -H 'Content-Type: application/json' -d "{\"identity\":\"$OTHER_EMAIL\",\"password\":\"$PARENT_PASS\"}" | json .token)
 COUNT=$(curl -sf "$BASE/api/collections/devices/records" -H "Authorization: $OTHER_TOKEN" | json '.items | length')
-[ "$COUNT" = "0" ] || { echo "device leaked to another account"; exit 1; }
+[ "$COUNT" = "0" ] || { echo "device leaked to another family"; exit 1; }
+code=$(curl -s -o /dev/null -w '%{http_code}' "$BASE/api/collections/devices/records/$DEVICE" \
+  -H "Authorization: $OTHER_TOKEN")
+[ "$code" = "404" ] || { echo "expected 404 reading another family's device, got $code"; exit 1; }
+LEAK=$(curl -sf "$BASE/api/collections/days/records?filter=device='$DEVICE'" \
+  -H "Authorization: $OTHER_TOKEN" | json '.items | length')
+[ "$LEAK" = "0" ] || { echo "days leaked to another family"; exit 1; }
 
 say "OK — all smoke checks passed"

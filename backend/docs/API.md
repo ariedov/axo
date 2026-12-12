@@ -1,8 +1,8 @@
 # Axo backend API
 
-PocketBase server for the Axo parent companion app. It stores one account per
-parent and one `devices` record per child Axo instance, plus the child's data
-parsed out of the kid app's format-2 backup.
+PocketBase server for the Axo parent companion app. Parents and children are
+grouped into families: a family holds several parent accounts and several child
+devices, and a family never sees another family's children or data.
 
 Base URL: wherever the binary is served (`http://127.0.0.1:8090` in dev).
 
@@ -10,15 +10,31 @@ Base URL: wherever the binary is served (`http://127.0.0.1:8090` in dev).
 
 | Who | How |
 | --- | --- |
-| Parent app | PocketBase user auth (`users` collection, email + password). Signups are disabled; accounts are created by hand from the PocketBase dashboard. |
+| Parent app | PocketBase user auth (`users` collection, email + password). Signups are disabled; accounts are created by hand (`parent:create`) and belong to a family. |
 | Kid app | Per-device token returned once by `POST /api/axo/link/claim`, sent as `Authorization: Bearer axo_…`. |
 | Admin | PocketBase superuser (`_superusers`), dashboard only. |
 
 Parent requests use the normal PocketBase REST API with
-`Authorization: <user token>`. Field-level access is enforced by collection
-rules: every row belongs to a `device`, and a device belongs to a `user`.
+`Authorization: <user token>`. Row access is enforced by collection rules
+through the caller's family: `users.family` → the family's `devices` →
+`device.family` for everything hanging off a device.
+
+- A parent sees every device of their family, whoever linked it.
+- A parent sees nothing outside their family: listing returns no rows, and a
+  single record of another family answers `404` exactly like a missing one.
+- `users` records are read-only for parents, so nobody can move themselves into
+  another family.
+- A parent whose account has no family sees an empty list, not an error.
 
 ## Kid app contract
+
+### 0. Families
+
+Every `devices` record carries `family`, and every `link_codes` record carries
+the family of the parent who generated it, so a code claimed by a phone joins
+that family no matter which parent showed it. Parent accounts are created with
+`parent:create` (`--family=<id>` to join an existing household) or moved with
+`family:add <parent-email> <family-id>`.
 
 ### 1. Deep link
 

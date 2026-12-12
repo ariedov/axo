@@ -23,6 +23,10 @@ abstract class AxoApi {
 
   Future<void> signOut();
 
+  /// The signed-in parent's family, or null when the account has none yet.
+  Future<Family?> fetchFamily();
+
+  /// Every child of the signed-in parent's family (never another family's).
   Future<List<ChildDevice>> fetchDevices();
 
   Future<DeviceState?> fetchDeviceState(String deviceId);

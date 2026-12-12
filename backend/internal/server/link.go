@@ -22,6 +22,12 @@ func (s *Server) handleNewLink(e *core.RequestEvent) error {
 	if e.Auth == nil {
 		return e.UnauthorizedError("sign in first", nil)
 	}
+	// Codes carry the family, so any parent of that family can show one and the
+	// device lands in the same family whoever scanned it.
+	familyID := e.Auth.GetString("family")
+	if familyID == "" {
+		return e.ForbiddenError("this account is not in a family yet", nil)
+	}
 	collection, err := s.app.FindCollectionByNameOrId("link_codes")
 	if err != nil {
 		return err
@@ -35,6 +41,7 @@ func (s *Server) handleNewLink(e *core.RequestEvent) error {
 		}
 		record = core.NewRecord(collection)
 		record.Set("user", e.Auth.Id)
+		record.Set("family", familyID)
 		record.Set("code", candidate)
 		record.Set("status", "pending")
 		record.Set("expiresAt", types.NowDateTime().Add(CodeTTL))
@@ -90,6 +97,9 @@ func (s *Server) handleClaim(e *core.RequestEvent) error {
 	if codeRecord.GetString("status") != "pending" {
 		return e.NotFoundError("link code not found or already used", nil)
 	}
+	if codeRecord.GetString("family") == "" {
+		return e.NotFoundError("link code not found or already used", nil)
+	}
 	if time.Now().After(codeRecord.GetDateTime("expiresAt").Time()) {
 		codeRecord.Set("status", "expired")
 		_ = s.app.Save(codeRecord)
@@ -119,6 +129,7 @@ func (s *Server) handleClaim(e *core.RequestEvent) error {
 	plain, hash := newDeviceToken()
 	device := core.NewRecord(devices)
 	device.Set("user", codeRecord.GetString("user"))
+	device.Set("family", codeRecord.GetString("family"))
 	device.Set("name", name)
 	device.Set("platform", platform)
 	device.Set("appVersion", strings.TrimSpace(payload.AppVersion))

@@ -7,7 +7,9 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"strings"
 
+	"github.com/pocketbase/dbx"
 	"github.com/pocketbase/pocketbase"
 	"github.com/pocketbase/pocketbase/core"
 	"github.com/pocketbase/pocketbase/plugins/migratecmd"
@@ -33,11 +35,33 @@ func main() {
 
 	migratecmd.MustRegister(app, app.RootCmd, migratecmd.Config{Automigrate: false})
 
-	// Parent accounts are created by hand, never through a public signup form.
+	// Accounts and families are created by hand, never through a public signup.
+	// One family can hold several parents and several child devices; everything
+	// a parent reads is scoped to their own family by the collection rules.
+	createFamily := &cobra.Command{
+		Use:   "family:create <name>",
+		Short: "Create a family that parents and child devices can join",
+		Args:  cobra.ExactArgs(1),
+		Run: func(cmd *cobra.Command, args []string) {
+			if err := app.Bootstrap(); err != nil {
+				log.Fatal(err)
+			}
+			family, err := newFamily(app, args[0])
+			if err != nil {
+				log.Fatal(err)
+			}
+			fmt.Printf("Created family %s (%s)\n", family.GetString("name"), family.Id)
+		},
+	}
+	app.RootCmd.AddCommand(createFamily)
+
 	createParent := &cobra.Command{
 		Use:   "parent:create <email> <password>",
 		Short: "Create a parent account for the companion app",
 		Args:  cobra.ExactArgs(2),
+		Long: `Creates a parent account. Without --family the parent gets a new family of
+their own; pass the id printed by family:create to add a second parent to an
+existing family.`,
 		Run: func(cmd *cobra.Command, args []string) {
 			if err := app.Bootstrap(); err != nil {
 				log.Fatal(err)
@@ -46,21 +70,93 @@ func main() {
 			if err != nil {
 				log.Fatal(err)
 			}
+			name, _ := cmd.Flags().GetString("name")
+			familyID, _ := cmd.Flags().GetString("family")
+
 			record := core.NewRecord(collection)
 			record.Set("email", args[0])
 			record.Set("password", args[1])
 			record.Set("passwordConfirm", args[1])
-			if name, _ := cmd.Flags().GetString("name"); name != "" {
+			if name != "" {
 				record.Set("name", name)
 			}
+
+			if familyID == "" {
+				label := name
+				if label == "" {
+					label = strings.Split(args[0], "@")[0] + " family"
+				}
+				family, err := newFamily(app, label)
+				if err != nil {
+					log.Fatal(err)
+				}
+				familyID = family.Id
+			} else if _, err := app.FindRecordById("families", familyID); err != nil {
+				log.Fatalf("no family %q: %v", familyID, err)
+			}
+			record.Set("family", familyID)
+
 			if err := app.Save(record); err != nil {
 				log.Fatal(err)
 			}
-			fmt.Printf("Created parent %s (%s)\n", args[0], record.Id)
+			fmt.Printf("Created parent %s (%s) in family %s\n", args[0], record.Id, familyID)
 		},
 	}
 	createParent.Flags().String("name", "", "display name for the parent")
+	createParent.Flags().String("family", "", "existing family id to join (default: a new family)")
 	app.RootCmd.AddCommand(createParent)
+
+	addParent := &cobra.Command{
+		Use:   "family:add <parent-email> <family-id>",
+		Short: "Move an existing parent account into a family",
+		Args:  cobra.ExactArgs(2),
+		Run: func(cmd *cobra.Command, args []string) {
+			if err := app.Bootstrap(); err != nil {
+				log.Fatal(err)
+			}
+			family, err := app.FindRecordById("families", args[1])
+			if err != nil {
+				log.Fatalf("no family %q: %v", args[1], err)
+			}
+			parent, err := app.FindAuthRecordByEmail("users", args[0])
+			if err != nil {
+				log.Fatalf("no parent %q: %v", args[0], err)
+			}
+			parent.Set("family", family.Id)
+			if err := app.Save(parent); err != nil {
+				log.Fatal(err)
+			}
+			fmt.Printf("Added %s to family %s (%s)\n", args[0], family.GetString("name"), family.Id)
+		},
+	}
+	app.RootCmd.AddCommand(addParent)
+
+	showFamily := &cobra.Command{
+		Use:   "family:show <family-id>",
+		Short: "List the parents and child devices of a family",
+		Args:  cobra.ExactArgs(1),
+		Run: func(cmd *cobra.Command, args []string) {
+			if err := app.Bootstrap(); err != nil {
+				log.Fatal(err)
+			}
+			family, err := app.FindRecordById("families", args[0])
+			if err != nil {
+				log.Fatalf("no family %q: %v", args[0], err)
+			}
+			fmt.Printf("%s (%s)\n", family.GetString("name"), family.Id)
+			parents, _ := app.FindRecordsByFilter("users", "family = {:family}", "email", 0, 0,
+				dbx.Params{"family": family.Id})
+			for _, parent := range parents {
+				fmt.Printf("  parent  %s\n", parent.GetString("email"))
+			}
+			children, _ := app.FindRecordsByFilter("devices", "family = {:family}", "name", 0, 0,
+				dbx.Params{"family": family.Id})
+			for _, child := range children {
+				fmt.Printf("  child   %s (%s)\n", child.GetString("name"), child.Id)
+			}
+		},
+	}
+	app.RootCmd.AddCommand(showFamily)
 
 	app.OnServe().BindFunc(func(e *core.ServeEvent) error {
 		server.Register(app, e.Router, publicURL)
@@ -70,4 +166,18 @@ func main() {
 	if err := app.Start(); err != nil {
 		log.Fatal(err)
 	}
+}
+
+// newFamily creates a family record; parents and devices then point at its id.
+func newFamily(app core.App, name string) (*core.Record, error) {
+	collection, err := app.FindCollectionByNameOrId("families")
+	if err != nil {
+		return nil, err
+	}
+	family := core.NewRecord(collection)
+	family.Set("name", strings.TrimSpace(name))
+	if err := app.Save(family); err != nil {
+		return nil, err
+	}
+	return family, nil
 }

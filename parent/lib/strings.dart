@@ -58,6 +58,15 @@ class S {
     'Open Axo on your child’s device and scan the code we show here.',
   );
   static String get childLinked => _t('Дитину прив’язано!', 'Child linked!');
+  static String get familyLabel => _t('Родина', 'Family');
+  static String get noFamilyYet => _t(
+    'Цей акаунт ще не в жодній родині.',
+    'This account is not in a family yet.',
+  );
+  static String get noFamilyHint => _t(
+    'Попросіть адміністратора додати вас до родини — тоді тут з’являться діти.',
+    'Ask an administrator to add you to a family and the children will show up here.',
+  );
   static String loadChildrenFailed(Object error) => _t(
     'Не вдалося завантажити дітей: $error',
     'Could not load your children: $error',
