@@ -1,0 +1,7 @@
+.git
+.gitignore
+**/build
+**/.dart_tool
+**/pb_data
+**/node_modules
+axo

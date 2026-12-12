@@ -33,6 +33,16 @@ func main() {
 		"public base URL used in QR link pages (defaults to $AXO_PUBLIC_URL, then the request host)",
 	)
 
+	// The parent app is built as a Flutter web bundle and served from this same
+	// origin; AXO_PUBLIC_DIR is the same setting in container/ENV form.
+	publicDir := ""
+	app.RootCmd.PersistentFlags().StringVar(
+		&publicDir,
+		"axoPublicDir",
+		os.Getenv("AXO_PUBLIC_DIR"),
+		"directory with the parent app's web build to serve at / (defaults to $AXO_PUBLIC_DIR, none when unset)",
+	)
+
 	migratecmd.MustRegister(app, app.RootCmd, migratecmd.Config{Automigrate: false})
 
 	// Accounts and families are created by hand, never through a public signup.
@@ -160,6 +170,9 @@ existing family.`,
 
 	app.OnServe().BindFunc(func(e *core.ServeEvent) error {
 		server.Register(app, e.Router, publicURL)
+		// Registered after the API routes, so the SPA wildcard only catches
+		// what the API did not claim.
+		server.ServeWeb(e.Router, publicDir)
 		return e.Next()
 	})
 

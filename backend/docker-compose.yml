@@ -1,6 +1,10 @@
 services:
   axo-backend:
-    build: .
+    # Context is the repository root: the image builds the parent app's web
+    # bundle from ./parent as well as the backend.
+    build:
+      context: ..
+      dockerfile: backend/Dockerfile
     image: axo-backend:latest
     container_name: axo-backend
     restart: unless-stopped
@@ -9,6 +13,10 @@ services:
     environment:
       # Public HTTPS origin used in QR links; override in .env or the shell.
       AXO_PUBLIC_URL: ${AXO_PUBLIC_URL:-https://parent.axo.dleibovych.com}
+      # The Flutter web build the backend serves at / (baked into the image).
+      AXO_PUBLIC_DIR: /pb_public
+      # Origin the web app calls; the default is this same server.
+      AXO_SERVER: ${AXO_SERVER:-https://parent.axo.dleibovych.com}
     volumes:
       - axo_pb_data:/pb_data
     healthcheck:
