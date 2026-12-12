@@ -122,7 +122,10 @@ class FakeAxoApi implements AxoApi {
   Future<List<TaskStatusRow>> fetchStatuses(
     String deviceId,
     String day,
-  ) async => statuses[deviceId] ?? const [];
+  ) async => [
+    for (final row in statuses[deviceId] ?? const <TaskStatusRow>[])
+      if (row.day == day) row,
+  ];
 
   @override
   Future<DayRecord?> fetchDay(String deviceId, String day) async {
@@ -134,8 +137,10 @@ class FakeAxoApi implements AxoApi {
   }
 
   @override
-  Future<List<DayRecord>> fetchDays(String deviceId, {int limit = 7}) async =>
-      (days[deviceId] ?? const []).take(limit).toList();
+  Future<List<DayRecord>> fetchDays(String deviceId, {int? limit}) async {
+    final all = days[deviceId] ?? const <DayRecord>[];
+    return limit == null ? all : all.take(limit).toList();
+  }
 
   @override
   Future<List<GamePlay>> fetchGamePlays(

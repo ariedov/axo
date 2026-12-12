@@ -113,7 +113,25 @@ class S {
       _t('Сьогодні немає обов’язкових завдань.', 'Nothing mandatory today.');
   static String get noOptionalTasks =>
       _t('Сьогодні немає додаткових завдань.', 'No optional tasks today.');
-  static String get last7Days => _t('Останні 7 днів', 'Last 7 days');
+  static String get history => _t('Історія', 'History');
+  static String get todayWord => _t('Сьогодні', 'Today');
+
+  /// `23 вересня: 6/13` for a past day's header pill.
+  static String dayProgress(String day, int completed, int total) =>
+      '${dayTitle(day)}: $completed/$total';
+  static String get pickDay => _t('Обрати інший день', 'Pick another day');
+  static String get noTasksThatDay =>
+      _t('Цього дня завдань немає.', 'No tasks on this day.');
+  /// `23 вересня 2026` for a `YYYY-MM-DD` day key.
+  static String dayTitle(String day) {
+    final parts = day.split('-');
+    if (parts.length != 3) return day;
+    final year = int.tryParse(parts[0]);
+    final month = int.tryParse(parts[1]);
+    final number = int.tryParse(parts[2]);
+    if (year == null || month == null || number == null) return day;
+    return '$number ${monthName(month)} $year';
+  }
   static String get addTask => _t('Додати завдання', 'Add a task');
   static String get renameChild =>
       _t('Перейменувати дитину', 'Rename this child');

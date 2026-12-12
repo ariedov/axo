@@ -50,6 +50,7 @@ func Register(app core.App, r *router.Router[*core.RequestEvent], publicURL stri
 	api.POST("/link/claim", s.handleClaim)
 	api.GET("/device/me", s.handleDeviceMe)
 	api.POST("/upload", s.handleUpload)
+	api.POST("/import", s.handleParentImport).Bind(apis.RequireAuth("users"))
 	api.GET("/changes", s.handleChanges)
 	api.POST("/strikes/applied", s.handleStrikeCommandsApplied)
 	r.GET("/link/{code}", s.handleLinkPage)

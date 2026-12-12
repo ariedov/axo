@@ -2,7 +2,7 @@ import 'package:axo_parent/models.dart';
 import 'package:axo_parent/screens/child_screen.dart';
 import 'package:axo_parent/theme.dart';
 import 'package:axo_parent/util/dates.dart';
-import 'package:axo_parent/widgets/history_strip.dart';
+import 'package:axo_parent/widgets/day_picker.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -80,9 +80,15 @@ void main() {
     expect(find.text('Axo is joyful'), findsOneWidget);
     expect(find.textContaining('Today 1/3'), findsOneWidget);
 
-    // The history strip shows the finished day.
-    final strip = tester.widget<HistoryStrip>(find.byType(HistoryStrip));
-    expect(strip.days, hasLength(1));
+    // The history picker sits at the bottom of the page.
+    await tester.scrollUntilVisible(
+      find.byKey(const Key('pick-day')),
+      300,
+    );
+    await tester.pumpAndSettle();
+    final picker = tester.widget<DayPicker>(find.byType(DayPicker));
+    expect(picker.days.map((day) => day.day), contains(today));
+    expect(picker.days, hasLength(1));
     expect(find.text('1/3 done'), findsOneWidget);
     expect(find.text('Bonus day'), findsNothing);
   });
@@ -281,6 +287,109 @@ void main() {
     expect(find.byKey(const Key('action-pending')), findsNothing);
     expect(find.byKey(const Key('action-ready')), findsOneWidget);
   });
+
+  testWidgets('a past day shows its own tasks and can be verified there', (
+    tester,
+  ) async {
+    final today = dayKey(DateTime.now());
+    final past = dayKey(DateTime.now().subtract(const Duration(days: 84)));
+    final api = _historyApi();
+    await tester.pumpWidget(_wrap(api));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Brush teeth'), findsOneWidget);
+    expect(find.text('September task'), findsNothing);
+
+    await _openPicker(tester);
+    await tester.tap(find.byKey(Key('day-$past')));
+    await tester.pumpAndSettle();
+    await _scrollToTasks(tester);
+
+    // Only the chosen day's rows, and the header says which day it is.
+    expect(find.text('September task'), findsOneWidget);
+    expect(find.text('Brush teeth'), findsNothing);
+    expect(find.byKey(const Key('shown-day')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('task-old')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('action-verify')));
+    await tester.pumpAndSettle();
+
+    expect(api.updatedStatuses.single.recordId, 'r-old');
+    expect(api.updatedStatuses.single.status, TaskStatus.verified);
+
+    // And back to today.
+    await tester.tap(find.byKey(const Key('back-to-today')));
+    await tester.pumpAndSettle();
+    expect(find.text('Brush teeth'), findsOneWidget);
+    expect(find.text(today), findsNothing);
+  });
+
+  testWidgets('the picker keeps every day, however far back', (tester) async {
+    final api = _historyApi();
+    final extra = [
+      for (var index = 1; index <= 60; index++)
+        DayRecord(
+          day: dayKey(DateTime.now().subtract(Duration(days: index))),
+          completed: index % 3,
+          total: 3,
+        ),
+    ];
+    api.days = {
+      'dev1': [...api.days['dev1']!, ...extra],
+    };
+
+    await tester.pumpWidget(_wrap(api));
+    await tester.pumpAndSettle();
+    await _openPicker(tester);
+
+    final picker = tester.widget<DayPicker>(find.byType(DayPicker));
+    // 61 past days plus today, not a cap of 7 or 30.
+    expect(picker.days, hasLength(62));
+    expect(picker.days.map((day) => day.day), contains(extra.last.day));
+  });
+
+  testWidgets('a recorded day without tasks says so on the day itself', (
+    tester,
+  ) async {
+    final past = dayKey(DateTime.now().subtract(const Duration(days: 84)));
+    final api = FakeAxoApi(
+      tasks: {
+        'dev1': [_task('a', 'Brush teeth')],
+      },
+      statuses: {'dev1': const []},
+      days: {
+        'dev1': [
+          DayRecord(day: dayKey(DateTime.now()), completed: 0, total: 1),
+          DayRecord(day: past, completed: 0, total: 0, bonus: true),
+        ],
+      },
+    );
+    await tester.pumpWidget(_wrap(api));
+    await tester.pumpAndSettle();
+    await _openPicker(tester);
+
+    await tester.tap(find.byKey(Key('day-$past')));
+    await tester.pumpAndSettle();
+    await _scrollToTasks(tester);
+
+    expect(find.text('No tasks on this day.'), findsWidgets);
+  });
+
+  testWidgets('the calendar opens for any date back to the first day', (
+    tester,
+  ) async {
+    final api = _historyApi();
+    await tester.pumpWidget(_wrap(api));
+    await tester.pumpAndSettle();
+    await _openPicker(tester);
+
+    await tester.tap(find.byKey(const Key('pick-day')));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(DatePickerDialog), findsOneWidget);
+  });
+
 }
 
 FakeAxoApi _statusApi(TaskStatus status) => FakeAxoApi(
@@ -299,3 +408,57 @@ FakeAxoApi _statusApi(TaskStatus status) => FakeAxoApi(
     ],
   },
 );
+
+// --- History: any past day, with its own tasks and verifications ------------
+
+FakeAxoApi _historyApi() {
+  final today = dayKey(DateTime.now());
+  final past = dayKey(DateTime.now().subtract(const Duration(days: 84)));
+  return FakeAxoApi(
+    states: {'dev1': const DeviceState(points: 12)},
+    tasks: {
+      'dev1': [_task('a', 'Brush teeth')],
+    },
+    statuses: {
+      'dev1': [
+        TaskStatusRow(
+          recordId: 'r-today',
+          taskId: 'a',
+          day: today,
+          status: TaskStatus.pending,
+          title: 'Brush teeth',
+        ),
+        TaskStatusRow(
+          recordId: 'r-old',
+          taskId: 'old',
+          day: past,
+          status: TaskStatus.pending,
+          title: 'September task',
+          icon: 'book',
+        ),
+      ],
+    },
+    days: {
+      'dev1': [
+        DayRecord(day: today, completed: 1, total: 1),
+        DayRecord(day: past, completed: 1, total: 2, highlight: 'Said thanks'),
+      ],
+    },
+  );
+}
+
+Future<void> _openPicker(WidgetTester tester) async {
+  await tester.scrollUntilVisible(find.byKey(const Key('pick-day')), 300);
+  await tester.pumpAndSettle();
+}
+
+/// After picking a day from the bottom, the page is still scrolled down; the
+/// day's task list lives at the top.
+Future<void> _scrollToTasks(WidgetTester tester) async {
+  await tester.dragUntilVisible(
+    find.byKey(const Key('shown-day')),
+    find.byType(ListView).first,
+    const Offset(0, 300),
+  );
+  await tester.pumpAndSettle();
+}

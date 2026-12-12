@@ -7,7 +7,7 @@ import '../strings.dart';
 import '../theme.dart';
 import '../util/dates.dart';
 import '../widgets/activity_card.dart';
-import '../widgets/history_strip.dart';
+import '../widgets/day_picker.dart';
 import '../widgets/snacks.dart';
 import '../widgets/status_chip.dart';
 import '../widgets/strikes_card.dart';
@@ -28,6 +28,11 @@ class ChildScreen extends StatefulWidget {
 class _ChildScreenState extends State<ChildScreen> {
   final String _today = dayKey(DateTime.now());
   late ChildDevice _device = widget.device;
+
+  /// The day whose tasks are on screen. Today until the parent picks another
+  /// one from the history picker; every day back to the first upload works.
+  late String _selected = _today;
+  bool _dayLoading = false;
   bool _loading = true;
   String? _error;
   DeviceState? _state;
@@ -97,8 +102,8 @@ class _ChildScreenState extends State<ChildScreen> {
       final results = await Future.wait([
         widget.api.fetchDeviceState(_device.id),
         widget.api.fetchTasks(_device.id),
-        widget.api.fetchStatuses(_device.id, _today),
-        widget.api.fetchDays(_device.id, limit: 30),
+        widget.api.fetchStatuses(_device.id, _selected),
+        widget.api.fetchDays(_device.id),
       ]);
       if (!mounted) return;
       setState(() {
@@ -125,16 +130,94 @@ class _ChildScreenState extends State<ChildScreen> {
     }
   }
 
-  /// Today's rows: uploaded statuses first, computed pending rows for tasks
-  /// the child has not reported yet.
-  List<TaskStatusRow> get _todayRows {
+  /// Shows another day, however far back. The day's tasks come from the
+  /// server as recorded; an empty day is a legitimate answer, not an error.
+  Future<void> _selectDay(String day) async {
+    if (day == _selected) return;
+    setState(() {
+      _selected = day;
+      _dayLoading = true;
+      _statuses = const [];
+      _error = null;
+    });
+    try {
+      final results = await Future.wait([
+        widget.api.fetchStatuses(_device.id, day),
+        widget.api.fetchDay(_device.id, day),
+      ]);
+      if (!mounted || _selected != day) return;
+      final record = results[1] as DayRecord?;
+      setState(() {
+        _statuses = results[0] as List<TaskStatusRow>;
+        _dayLoading = false;
+        if (record != null && !_days.any((d) => d.day == record.day)) {
+          _days = [..._days, record]..sort((a, b) => b.day.compareTo(a.day));
+        }
+      });
+    } on AxoApiException catch (error) {
+      if (!mounted || _selected != day) return;
+      setState(() {
+        _dayLoading = false;
+        _error = S.apiError(error);
+      });
+    } catch (error) {
+      if (!mounted || _selected != day) return;
+      setState(() {
+        _dayLoading = false;
+        _error = S.loadChildFailed(_device.name, error);
+      });
+    }
+  }
+
+  /// Any date, not just days that have a record: the parent may want to look
+  /// at a day the child never uploaded and mark a task done there.
+  Future<void> _pickDate() async {
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: parseDayKey(_selected) ?? DateTime.now(),
+      firstDate: _earliestDay(),
+      lastDate: parseDayKey(_today) ?? DateTime.now(),
+      helpText: S.pickDay,
+    );
+    if (picked == null) return;
+    await _selectDay(dayKey(picked));
+  }
+
+  /// The child's first recorded day, so the calendar reaches all the way back.
+  DateTime _earliestDay() {
+    final today = parseDayKey(_today) ?? DateTime.now();
+    DateTime? earliest;
+    for (final day in _days) {
+      final date = day.date;
+      if (date == null) continue;
+      if (earliest == null || date.isBefore(earliest)) earliest = date;
+    }
+    return earliest ?? today.subtract(const Duration(days: 730));
+  }
+
+  /// What the picker lists: every day the server has, plus today and the
+  /// selected day when they have no record yet.
+  List<DayRecord> get _pickerDays {
+    final byDay = {for (final day in _days) day.day: day};
+    byDay.putIfAbsent(_today, () => DayRecord(day: _today));
+    if (_selected != _today) {
+      byDay.putIfAbsent(_selected, () => DayRecord(day: _selected));
+    }
+    return byDay.values.toList()..sort((a, b) => b.day.compareTo(a.day));
+  }
+
+  /// The selected day's rows. Today also gets computed pending rows for tasks
+  /// the child has not reported yet; a past day is shown exactly as it was
+  /// recorded, because which tasks were due then is not knowable from now.
+  List<TaskStatusRow> get _dayRows {
+    if (_selected != _today) return _statuses;
     final byTaskId = {for (final row in _statuses) row.taskId: row};
     final due = _tasks.where((task) => task.isDueOn(DateTime.now()));
     final rows = <TaskStatusRow>[];
     final seen = <String>{};
     for (final task in due) {
       final existing = byTaskId[task.taskId];
-      rows.add(existing ?? TaskStatusRow.expected(task, _today));
+      rows.add(existing ?? TaskStatusRow.expected(task, _selected));
       seen.add(task.taskId);
     }
     for (final row in _statuses) {
@@ -284,7 +367,7 @@ class _ChildScreenState extends State<ChildScreen> {
         builder: (_) => TaskEditorScreen(
           api: widget.api,
           deviceId: _device.id,
-          defaultDay: _today,
+          defaultDay: _selected,
         ),
       ),
     );
@@ -371,7 +454,7 @@ class _ChildScreenState extends State<ChildScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final rows = _todayRows;
+    final rows = _dayRows;
     final mandatory = [
       for (final row in rows)
         if (!row.optional) row,
@@ -406,8 +489,16 @@ class _ChildScreenState extends State<ChildScreen> {
             _Header(
               device: _device,
               state: _state,
-              today: _days.where((day) => day.day == _today).firstOrNull,
+              day: _days.where((day) => day.day == _selected).firstOrNull,
+              isToday: _selected == _today,
             ),
+            if (_selected != _today) ...[
+              const SizedBox(height: 12),
+              _DayBar(
+                day: _selected,
+                onToday: () => _selectDay(_today),
+              ),
+            ],
             if (_error != null) ...[
               const SizedBox(height: 16),
               Card(
@@ -418,7 +509,7 @@ class _ChildScreenState extends State<ChildScreen> {
               ),
             ],
             const SizedBox(height: 20),
-            if (_loading)
+            if (_loading || _dayLoading)
               const Padding(
                 padding: EdgeInsets.symmetric(vertical: 40),
                 child: Center(child: CircularProgressIndicator()),
@@ -426,24 +517,21 @@ class _ChildScreenState extends State<ChildScreen> {
             else ...[
               _Section(
                 title: S.mandatory,
-                emptyText: S.nothingMandatory,
+                emptyText: _selected == _today
+                    ? S.nothingMandatory
+                    : S.noTasksThatDay,
                 rows: mandatory,
                 onTap: _openTaskActions,
               ),
               const SizedBox(height: 20),
               _Section(
                 title: S.optional,
-                emptyText: S.noOptionalTasks,
+                emptyText: _selected == _today
+                    ? S.noOptionalTasks
+                    : S.noTasksThatDay,
                 rows: optional,
                 onTap: _openTaskActions,
               ),
-              const SizedBox(height: 26),
-              Text(
-                S.last7Days,
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
-              ),
-              const SizedBox(height: 10),
-              HistoryStrip(days: _days.take(7).toList()),
               if (!_strikesMissing) ...[
                 const SizedBox(height: 22),
                 StrikesCard(
@@ -467,7 +555,7 @@ class _ChildScreenState extends State<ChildScreen> {
                   ),
                 ),
                 const SizedBox(height: 10),
-                ActivityCard(plays: _plays, timers: _timers, today: _today),
+                ActivityCard(plays: _plays, timers: _timers, today: _selected),
                 const SizedBox(height: 26),
                 Text(
                   S.goodThings,
@@ -479,6 +567,22 @@ class _ChildScreenState extends State<ChildScreen> {
                 const SizedBox(height: 10),
                 GoodThingsCard(days: _days),
               ],
+              const SizedBox(height: 28),
+              Text(
+                S.history,
+                style: const TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              const SizedBox(height: 10),
+              DayPicker(
+                days: _pickerDays,
+                selected: _selected,
+                today: _today,
+                onSelect: _selectDay,
+                onPickDate: _pickDate,
+              ),
             ],
           ],
         ),
@@ -579,11 +683,19 @@ class _TaskTile extends StatelessWidget {
 }
 
 class _Header extends StatelessWidget {
-  const _Header({required this.device, this.state, this.today});
+  const _Header({
+    required this.device,
+    this.state,
+    this.day,
+    this.isToday = true,
+  });
 
   final ChildDevice device;
   final DeviceState? state;
-  final DayRecord? today;
+
+  /// The record of the day being shown, null when it has none yet.
+  final DayRecord? day;
+  final bool isToday;
 
   @override
   Widget build(BuildContext context) {
@@ -663,12 +775,51 @@ class _Header extends StatelessWidget {
                   icon: Icons.link_rounded,
                   label: S.bond(state!.axoBond!),
                 ),
-              if (today != null)
+              if (day != null)
                 _HeaderPill(
                   icon: Icons.task_alt_rounded,
-                  label: S.todayProgress(today!.completed, today!.total),
+                  label: isToday
+                      ? S.todayProgress(day!.completed, day!.total)
+                      : S.dayProgress(day!.day, day!.completed, day!.total),
                 ),
             ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Says which past day is on screen and offers the way back to today.
+class _DayBar extends StatelessWidget {
+  const _DayBar({required this.day, required this.onToday});
+
+  final String day;
+  final VoidCallback onToday;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      decoration: BoxDecoration(
+        color: AxoColors.blush,
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.history_rounded, size: 18, color: AxoColors.ink),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              S.dayTitle(day),
+              key: const Key('shown-day'),
+              style: const TextStyle(fontWeight: FontWeight.w800),
+            ),
+          ),
+          TextButton(
+            key: const Key('back-to-today'),
+            onPressed: onToday,
+            child: Text(S.todayWord),
           ),
         ],
       ),

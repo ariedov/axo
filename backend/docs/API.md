@@ -133,7 +133,8 @@ expression):
 | Device state | `GET /api/collections/device_state/records?filter=device="<id>"` |
 | Tasks | `GET /api/collections/tasks/records?filter=device="<id>" && archived=false&sort=created` |
 | Today's statuses | `GET /api/collections/task_statuses/records?filter=device="<id>" && day="2026-12-12"` |
-| History | `GET /api/collections/days/records?filter=device="<id>"&sort=-day&perPage=30` |
+| History | `GET /api/collections/days/records?filter=device="<id>"&sort=-day` (page through: `perPage` maxes at 500) |
+| A past day | `GET /api/collections/task_statuses/records?filter=device="<id>" && day="2026-09-20"` |
 
 Create a task (parent):
 
@@ -166,6 +167,37 @@ If the child has not uploaded today yet there is no status row; create one with
 
 Remove a task: `PATCH /api/collections/tasks/records/<id>` with
 `{"archived": true}` (keeps history).
+
+### Restore a backup (parent)
+
+A parent can replay any `axo-*.json` the kid app exported — including one from
+months ago — into a child's history:
+
+```
+POST /api/axo/import
+Authorization: <parent token>
+{"device":"<id>","export":{ …the file as JSON… }}
+```
+
+The file wins for the days it mentions: `days`, `task_statuses`, `goals`,
+`game_plays`, `timer_sessions` and badges are overwritten with the file's
+values, even over a parent's later verification. That is the point of a restore.
+
+It is deliberately narrow otherwise: nothing the file does not mention is
+deleted, task definitions are only *created* (an existing task keeps its title,
+points and archived flag, so an old file cannot resurrect a deleted task or
+undo a rename), and settings — points, strikes, penalty points, preferences —
+stay as the phone last reported them. Re-importing the same file changes
+nothing.
+
+`200 OK` returns the same counters as an upload (`days`, `statuses`, `tasks`,
+`goals`, `plays`, `timers`, `badges`).
+
+On the server itself the CLI does the same without a token:
+
+```
+./axo-backend import <deviceId> axo-2026-09-23.json
+```
 
 ### Strikes
 

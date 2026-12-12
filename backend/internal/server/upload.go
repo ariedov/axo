@@ -55,7 +55,7 @@ func (s *Server) handleUpload(e *core.RequestEvent) error {
 	unlock := s.lockDevice(device.Id)
 	defer unlock()
 
-	stats, uploadID, err := s.importExport(device, snapshot, raw, e.Request.Header.Get("X-Axo-App-Version"))
+	stats, uploadID, err := s.importExport(device, snapshot, raw, e.Request.Header.Get("X-Axo-App-Version"), importOptions{})
 	if err != nil {
 		return e.InternalServerError("could not import the export", map[string]any{"reason": err.Error()})
 	}
@@ -98,41 +98,54 @@ func setIfChanged(record *core.Record, key string, value any) bool {
 	return !reflect.DeepEqual(before, after) && fmt.Sprint(before) != fmt.Sprint(after)
 }
 
-func (s *Server) importExport(device *core.Record, snap *axo.Snapshot, raw []byte, appVersion string) (*importStats, string, error) {
+// importOptions tunes how a file lands. The phone's own uploads merge in place;
+// a parent restoring a backup asks for the file to win over stored history.
+type importOptions struct {
+	// Authoritative lets the file overwrite rows the family already has,
+	// including a parent's later verification. Task definitions are still only
+	// created, never rewritten or archived, so restoring an old backup cannot
+	// resurrect a task list the child has since changed or delete newer tasks.
+	Authoritative bool
+}
+
+func (s *Server) importExport(device *core.Record, snap *axo.Snapshot, raw []byte, appVersion string, opts importOptions) (*importStats, string, error) {
 	stats := &importStats{}
 	var uploadID string
 
 	err := s.app.RunInTransaction(func(tx core.App) error {
-		// Device bookkeeping.
-		device.Set("lastUploadAt", types.NowDateTime())
-		device.Set("lastExportAt", dateTime(snap.ExportedAt))
-		if strings.TrimSpace(appVersion) != "" {
-			device.Set("appVersion", strings.TrimSpace(appVersion))
-		}
-		if err := tx.Save(device); err != nil {
-			return err
-		}
-
-		// Settings row.
-		state, err := tx.FindFirstRecordByData("device_state", "device", device.Id)
-		if err != nil {
-			collection, err := tx.FindCollectionByNameOrId("device_state")
-			if err != nil {
+		if !opts.Authoritative {
+			// Device bookkeeping and settings follow the phone, which is the
+			// live device. A restore of an old backup only adds history: it
+			// must not roll points, strikes or preferences back to its date.
+			device.Set("lastUploadAt", types.NowDateTime())
+			device.Set("lastExportAt", dateTime(snap.ExportedAt))
+			if strings.TrimSpace(appVersion) != "" {
+				device.Set("appVersion", strings.TrimSpace(appVersion))
+			}
+			if err := tx.Save(device); err != nil {
 				return err
 			}
-			state = core.NewRecord(collection)
-			state.Set("device", device.Id)
-			defaultState(state)
-		}
-		applySettings(state, &snap.Settings)
-		if err := tx.Save(state); err != nil {
-			return err
+
+			state, err := tx.FindFirstRecordByData("device_state", "device", device.Id)
+			if err != nil {
+				collection, err := tx.FindCollectionByNameOrId("device_state")
+				if err != nil {
+					return err
+				}
+				state = core.NewRecord(collection)
+				state.Set("device", device.Id)
+				defaultState(state)
+			}
+			applySettings(state, &snap.Settings)
+			if err := tx.Save(state); err != nil {
+				return err
+			}
 		}
 
-		if err := importTasks(tx, device, snap, stats); err != nil {
+		if err := importTasks(tx, device, snap, stats, opts); err != nil {
 			return err
 		}
-		if err := importStatuses(tx, device, snap, stats); err != nil {
+		if err := importStatuses(tx, device, snap, stats, opts); err != nil {
 			return err
 		}
 		if err := importDays(tx, device, snap, stats); err != nil {
@@ -221,7 +234,7 @@ func applySettings(state *core.Record, st *axo.Settings) {
 	setIfChanged(state, "timerMinutes", st.TimerMinutes)
 }
 
-func importTasks(tx core.App, device *core.Record, snap *axo.Snapshot, stats *importStats) error {
+func importTasks(tx core.App, device *core.Record, snap *axo.Snapshot, stats *importStats, opts importOptions) error {
 	collection, err := tx.FindCollectionByNameOrId("tasks")
 	if err != nil {
 		return err
@@ -244,6 +257,10 @@ func importTasks(tx core.App, device *core.Record, snap *axo.Snapshot, stats *im
 			record.Set("taskId", def.TaskID)
 			record.Set("source", "kid")
 			created = true
+		} else if opts.Authoritative {
+			// A restore adds history; it never redefines a task the app has
+			// since renamed, repriced or archived.
+			continue
 		}
 		values := map[string]any{
 			"title":     def.Title,
@@ -269,7 +286,7 @@ func importTasks(tx core.App, device *core.Record, snap *axo.Snapshot, stats *im
 	return nil
 }
 
-func importStatuses(tx core.App, device *core.Record, snap *axo.Snapshot, stats *importStats) error {
+func importStatuses(tx core.App, device *core.Record, snap *axo.Snapshot, stats *importStats, opts importOptions) error {
 	collection, err := tx.FindCollectionByNameOrId("task_statuses")
 	if err != nil {
 		return err
@@ -297,7 +314,8 @@ func importStatuses(tx core.App, device *core.Record, snap *axo.Snapshot, stats 
 		}
 		// The parent wins over a upload made before their change, otherwise the
 		// child's next export would undo a verification made seconds earlier.
-		if !created && record.GetString("updatedBy") == "parent" && record.GetDateTime("updated").Time().After(snap.ExportedAt) {
+		// A restoring parent asked for the file to win, so skip that guard.
+		if !opts.Authoritative && !created && record.GetString("updatedBy") == "parent" && record.GetDateTime("updated").Time().After(snap.ExportedAt) {
 			continue
 		}
 		changed := assign(record, map[string]any{

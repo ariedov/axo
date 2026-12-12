@@ -168,6 +168,39 @@ existing family.`,
 	}
 	app.RootCmd.AddCommand(showFamily)
 
+	// A parent's own backup file, replayed into a child's history. Unlike the
+	// phone's uploads this replaces what is stored for the days in the file,
+	// so a phone reset does not cost the family its record. Nothing the file
+	// does not mention is deleted.
+	importBackup := &cobra.Command{
+		Use:   "import <device-id> <axo-YYYY-MM-DD.json>",
+		Short: "Restore a kid app backup into one child's history",
+		Long: `Restore a backup file into a child's history.
+
+The file wins over what the server already stored for those days, including a
+parent's later verification: the import is an explicit "this file is the
+record". Task definitions, settings, points and strikes are left as they are,
+and nothing the file does not mention is deleted.`,
+		Args: cobra.ExactArgs(2),
+		Run: func(cmd *cobra.Command, args []string) {
+			if err := app.Bootstrap(); err != nil {
+				log.Fatal(err)
+			}
+			file, err := os.Open(args[1])
+			if err != nil {
+				log.Fatal(err)
+			}
+			defer file.Close()
+			stats, err := server.ImportBackup(app, file, args[0])
+			if err != nil {
+				log.Fatal(err)
+			}
+			fmt.Printf("imported %s into %s: %d days, %d statuses, %d goals, %d plays, %d timers, %d badges\n",
+				args[1], args[0], stats.Days, stats.Statuses, stats.Goals, stats.Plays, stats.Timers, stats.Badges)
+		},
+	}
+	app.RootCmd.AddCommand(importBackup)
+
 	app.OnServe().BindFunc(func(e *core.ServeEvent) error {
 		server.Register(app, e.Router, publicURL)
 		// Registered after the API routes, so the SPA wildcard only catches

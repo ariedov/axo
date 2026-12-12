@@ -101,7 +101,10 @@ void main() {
     expect(find.text('Сьогодні 1/3'), findsOneWidget);
     expect(find.text('Настрій Axo: радісний'), findsOneWidget);
     expect(find.text('Зв’язок 88%'), findsOneWidget);
-    expect(find.text('Останні 7 днів'), findsOneWidget);
+    await tester.scrollUntilVisible(find.byKey(const Key('pick-day')), 300);
+    await tester.pumpAndSettle();
+    expect(find.text('Історія'), findsOneWidget);
+    expect(find.text('Сьогодні'), findsWidgets);
     expect(find.text('Mandatory'), findsNothing);
   });
 

@@ -137,19 +137,25 @@ class PocketBaseAxoApi implements AxoApi {
   }
 
   @override
-  Future<List<DayRecord>> fetchDays(String deviceId, {int limit = 7}) async {
+  Future<List<DayRecord>> fetchDays(String deviceId, {int? limit}) async {
+    // getFullList pages through until the server has nothing left, so a child
+    // with years of history is not cut off at the first page the way a fixed
+    // perPage would be.
+    final filter = _deviceFilter(deviceId);
+    if (limit != null) {
+      final records = await _guard(
+        () => _pb
+            .collection('days')
+            .getList(perPage: limit, filter: filter, sort: '-day'),
+      );
+      return [
+        for (final record in records.items) DayRecord.fromJson(record.data),
+      ];
+    }
     final records = await _guard(
-      () => _pb
-          .collection('days')
-          .getList(
-            perPage: limit,
-            filter: _deviceFilter(deviceId),
-            sort: '-day',
-          ),
+      () => _pb.collection('days').getFullList(filter: filter, sort: '-day'),
     );
-    return [
-      for (final record in records.items) DayRecord.fromJson(record.data),
-    ];
+    return [for (final record in records) DayRecord.fromJson(record.data)];
   }
 
   @override

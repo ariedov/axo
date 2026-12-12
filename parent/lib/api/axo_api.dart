@@ -54,7 +54,9 @@ abstract class AxoApi {
   Future<DayRecord?> fetchDay(String deviceId, String day);
 
   /// The newest [limit] `days` rows, newest first.
-  Future<List<DayRecord>> fetchDays(String deviceId, {int limit = 7});
+  /// Every day the server holds, newest first. [limit] is only for screens
+  /// that want a fixed count; omitted means all of them, however far back.
+  Future<List<DayRecord>> fetchDays(String deviceId, {int? limit});
 
   /// The newest games the child finished, newest first.
   ///
