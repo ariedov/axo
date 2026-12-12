@@ -1,11 +1,11 @@
 {
-    "name": "axo_parent",
-    "short_name": "axo_parent",
-    "start_url": ".",
+    "name": "Axo · Батьки",
+    "short_name": "Axo",
+    "start_url": "/",
     "display": "standalone",
-    "background_color": "#0175C2",
-    "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
+    "background_color": "#FFF6F4",
+    "theme_color": "#D96F87",
+    "description": "Axo for parents: see a child's day, tasks, strikes and games.",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [
@@ -31,5 +31,6 @@
             "type": "image/png",
             "purpose": "maskable"
         }
-    ]
+    ],
+    "scope": "/"
 }

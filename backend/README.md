@@ -16,6 +16,12 @@ make build                     # -> ./axo-backend
 
 First start applies the schema migration and serves the dashboard at `/_/`.
 
+The server also hands out the parent app when it has a web build: set
+`--axoPublicDir=../parent/build/web` (or `AXO_PUBLIC_DIR`) and
+`https://<server>/` opens the app, while `/api/...` stays the API. Deep links
+fall back to `index.html`; a missing build is not an error, the API then lives
+alone. Build the bundle with `flutter build web --release` in `parent/`.
+
 Parent accounts are created by hand (public signup is disabled on purpose).
 Parents and children live in families: one family can have several parents and
 several child devices, and a family only ever sees its own children.
@@ -42,20 +48,35 @@ Flags:
   set `--axoPublicURL=http://<your-lan-ip>:8090`, otherwise the QR code points
   at 127.0.0.1 and the phone cannot open it.
 - `--dir=./pb_data` — data directory (default `./pb_data`).
+- `--axoPublicDir=./pb_public` — directory with the parent app's web build to
+  serve at `/` (defaults to `$AXO_PUBLIC_DIR`; nothing is served when unset).
 
 ## Run in Docker
 
+The image carries both halves: the Go binary and the parent app built as a
+release Flutter web bundle, which the server serves from `/`. The build context
+is the **repository root** (the web build comes from `parent/`), and the Flutter
+SDK inside the image is pinned by version and checksum.
+
 ```bash
-docker build -t axo-backend .
+cd backend
+docker build -f Dockerfile -t axo-backend ..        # or: docker compose build
 docker run -d --name axo-backend \
   -p 8091:8091 \
   -v axo_pb_data:/pb_data \
   -e AXO_PUBLIC_URL=https://parent.axo.dleibovych.com \
+  -e AXO_SERVER=https://parent.axo.dleibovych.com \
   axo-backend
 ```
 
+`https://parent.axo.dleibovych.com/` then serves the app, `/api/...` the API,
+and both share an origin, so the web app needs no CORS and no second host.
+`AXO_SERVER` is the origin compiled into the bundle (`--build-arg AXO_SERVER=...`
+to change it for a test build).
+
 The image is a static (cgo-free) binary on Alpine, runs as the unprivileged
-user `axo` (uid 10001), and keeps all state in the `/pb_data` volume.
+user `axo` (uid 10001), keeps all state in the `/pb_data` volume, and the web
+bundle at `/pb_public`.
 
 Admin and parent accounts are created against the same volume while the
 container is up:
@@ -73,7 +94,8 @@ docker compose exec axo-backend axo-backend parent:create dad@example.com 'a-lon
 docker compose logs -f axo-backend
 ```
 
-The container listens on **8091** (`8090` is left free for a local `serve`).
+The container listens on **8091** (`8090` is left free for a local `serve`),
+serves the app at `/` from `/pb_public`, and the API under `/api`.
 
 The image runs from `/`, so PocketBase's default `./pb_data` resolves to
 `/pb_data`: `docker exec` commands hit the same database as `serve` with no
@@ -83,7 +105,8 @@ explicit `--axoPublicURL=...` to `serve` to override it.
 ## Deploy notes
 
 - One binary plus its `pb_data` folder. Put it behind Caddy/nginx with TLS:
-  the QR page must be HTTPS so phones open it without warnings.
+  the QR page must be HTTPS so phones open it without warnings, and the whole
+  site (app + `/api`) is one upstream — `parent.axo.dleibovych.com` → `:8091`.
 - `axoPublicURL` should be the public HTTPS origin.
 - Back up `pb_data` (PocketBase has its own backup command and dashboard page).
 
@@ -94,7 +117,8 @@ main.go                      PocketBase bootstrap + flags
 migrations/                  schema (collections, rules, indexes)
 internal/axo/                format-2 export parsing -> flat rows (+ tests)
 internal/server/             custom HTTP API: link/new, link/claim, link page,
-                             upload, device/me, changes (+ device token auth)
+                             upload, device/me, changes (+ device token auth),
+                             strikes, and the web app at /
 testdata/export.json         sample format-2 export used by tests and smoke.sh
 scripts/smoke.sh             end-to-end check against a running instance
 ```

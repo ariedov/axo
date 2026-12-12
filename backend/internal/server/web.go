@@ -46,11 +46,23 @@ func ServeWeb(r *router.Router[*core.RequestEvent], dir string) {
 			return e.NotFoundError("The requested resource wasn't found.", nil)
 		}
 
-		// A path with an extension is a file request: serve the real bytes or
-		// 404, never the HTML shell under a .js or .wasm name.
-		if path.Ext(strings.TrimSuffix(urlPath, "/")) != "" {
+		// Flutter keeps stable file names across releases (main.dart.js,
+		// flutter_bootstrap.js), so a browser that cached them would run last
+		// deploy's app. Make them revalidate; only fonts and images, which
+		// rarely change, get to sit in the cache.
+		if ext := path.Ext(strings.TrimSuffix(urlPath, "/")); ext != "" {
+			switch ext {
+			case ".ttf", ".otf", ".woff", ".woff2", ".png", ".jpg", ".jpeg",
+				".svg", ".ico", ".webp":
+				e.Response.Header().Set("Cache-Control", "public, max-age=86400")
+			default:
+				e.Response.Header().Set("Cache-Control", "no-cache")
+			}
+			// A path with an extension is a file request: serve the real bytes
+			// or 404, never the HTML shell under a .js or .wasm name.
 			return asset(e)
 		}
+		e.Response.Header().Set("Cache-Control", "no-cache")
 		return shell(e)
 	})
 }

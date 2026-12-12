@@ -16,6 +16,18 @@ flutter run                                   # talks to https://parent.axo.dlei
 flutter run --dart-define=AXO_SERVER=https://axo.example.com
 ```
 
+There is also a web build, which is what `parent.axo.dleibovych.com` serves:
+
+```bash
+flutter build web --release --no-web-resources-cdn \
+  --dart-define=AXO_SERVER=https://parent.axo.dleibovych.com
+```
+
+`build/web` is a static bundle; the backend (`backend/README.md`) serves it from
+`/` on the same origin as `/api`, so the browser needs neither a second host nor
+CORS. The Docker image builds it automatically. `--no-web-resources-cdn` keeps
+CanvasKit in the bundle instead of loading it from gstatic.
+
 `AXO_SERVER` is read once in `lib/config.dart`. For an Android emulator, use
 `--dart-define=AXO_SERVER=http://10.0.2.2:8090`. For a real phone on the same
 Wi-Fi, point it at the computer's LAN address (`http://192.168.1.20:8090`) and
