@@ -6,6 +6,7 @@ package main
 import (
 	"fmt"
 	"log"
+	"os"
 
 	"github.com/pocketbase/pocketbase"
 	"github.com/pocketbase/pocketbase/core"
@@ -21,12 +22,13 @@ func main() {
 		DefaultDataDir: "./pb_data",
 	})
 
+	// AXO_PUBLIC_URL carries the same value in container setups; the flag wins.
 	publicURL := ""
 	app.RootCmd.PersistentFlags().StringVar(
 		&publicURL,
 		"axoPublicURL",
-		"",
-		"public base URL used in QR link pages (defaults to the request host)",
+		os.Getenv("AXO_PUBLIC_URL"),
+		"public base URL used in QR link pages (defaults to $AXO_PUBLIC_URL, then the request host)",
 	)
 
 	migratecmd.MustRegister(app, app.RootCmd, migratecmd.Config{Automigrate: false})

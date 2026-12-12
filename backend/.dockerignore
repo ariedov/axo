@@ -1,0 +1,12 @@
+# Local build output and data never belong in the image.
+/axo-backend
+/pb_data/
+*.db
+*.db-shm
+*.db-wal
+/testdata/
+/docs/
+.git/
+.gitignore
+Dockerfile
+.dockerignore

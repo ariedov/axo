@@ -32,6 +32,33 @@ Flags:
   at 127.0.0.1 and the phone cannot open it.
 - `--dir=./pb_data` — data directory (default `./pb_data`).
 
+## Run in Docker
+
+```bash
+docker build -t axo-backend .
+docker run -d --name axo-backend \
+  -p 8090:8090 \
+  -v axo_pb_data:/pb_data \
+  -e AXO_PUBLIC_URL=https://parent.axo.dleibovych.com \
+  axo-backend
+```
+
+The image is a static (cgo-free) binary on Alpine, runs as the unprivileged
+user `axo` (uid 10001), and keeps all state in the `/pb_data` volume.
+
+Admin and parent accounts are created against the same volume while the
+container is up:
+
+```bash
+docker exec axo-backend axo-backend superuser upsert you@example.com 'a-long-password'
+docker exec axo-backend axo-backend parent:create dad@example.com 'a-long-password'
+```
+
+The image runs from `/`, so PocketBase's default `./pb_data` resolves to
+`/pb_data`: `docker exec` commands hit the same database as `serve` with no
+extra flags. `AXO_PUBLIC_URL` sets the default `--axoPublicURL`; pass an
+explicit `--axoPublicURL=...` to `serve` to override it.
+
 ## Deploy notes
 
 - One binary plus its `pb_data` folder. Put it behind Caddy/nginx with TLS:
