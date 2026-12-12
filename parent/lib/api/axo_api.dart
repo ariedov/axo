@@ -2,9 +2,15 @@ import '../models.dart';
 
 /// A failure that should be shown to the parent as-is.
 class AxoApiException implements Exception {
-  const AxoApiException(this.message);
+  const AxoApiException(this.message, {this.statusCode});
 
   final String message;
+
+  /// The HTTP status the server answered with, when there was one.
+  final int? statusCode;
+
+  /// A collection the deployed backend does not have yet.
+  bool get isMissing => statusCode == 404;
 
   @override
   String toString() => message;
@@ -60,6 +66,20 @@ abstract class AxoApi {
     String deviceId, {
     int limit = 50,
   });
+
+  /// The newest strike commands for one child, newest first.
+  ///
+  /// [appliedAt] on a row is null until the child's phone has run it.
+  Future<List<StrikeCommand>> fetchStrikeCommands(
+    String deviceId, {
+    int limit = 20,
+  });
+
+  /// Queues one strike for the child's phone to apply.
+  Future<StrikeCommand> giveStrike(String deviceId);
+
+  /// Queues clearing the child's strikes.
+  Future<StrikeCommand> forgiveStrikes(String deviceId);
 
   Future<LinkCode> createLinkCode();
 

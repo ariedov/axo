@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../api/axo_api.dart';
+import '../config.dart';
 import '../models.dart';
 import '../strings.dart';
 import '../theme.dart';
@@ -9,6 +10,7 @@ import '../widgets/activity_card.dart';
 import '../widgets/history_strip.dart';
 import '../widgets/snacks.dart';
 import '../widgets/status_chip.dart';
+import '../widgets/strikes_card.dart';
 import '../widgets/task_icon.dart';
 import 'task_editor_screen.dart';
 
@@ -35,6 +37,9 @@ class _ChildScreenState extends State<ChildScreen> {
   List<GamePlay> _plays = const [];
   List<TimerSession> _timers = const [];
   bool _activityFailed = false;
+  List<StrikeCommand> _strikeCommands = const [];
+  bool _strikesMissing = false;
+  bool _strikeBusy = false;
 
   @override
   void initState() {
@@ -66,6 +71,26 @@ class _ChildScreenState extends State<ChildScreen> {
     }
   }
 
+  /// Strike commands are a newer collection; a backend without it hides the
+  /// whole card rather than offering buttons that cannot work.
+  Future<void> _loadStrikes() async {
+    try {
+      final commands = await widget.api.fetchStrikeCommands(_device.id);
+      if (!mounted) return;
+      setState(() {
+        _strikeCommands = commands;
+        _strikesMissing = false;
+      });
+    } on AxoApiException catch (error) {
+      if (!mounted) return;
+      if (!error.isMissing) return;
+      setState(() {
+        _strikeCommands = const [];
+        _strikesMissing = true;
+      });
+    }
+  }
+
   Future<void> _load() async {
     setState(() => _error = null);
     try {
@@ -84,6 +109,7 @@ class _ChildScreenState extends State<ChildScreen> {
         _loading = false;
       });
       await _loadActivity();
+      await _loadStrikes();
     } on AxoApiException catch (error) {
       if (!mounted) return;
       setState(() {
@@ -271,6 +297,84 @@ class _ChildScreenState extends State<ChildScreen> {
     if (changed == true) await _load();
   }
 
+  /// One strike from a parent: queued on the server, applied by the phone.
+  Future<void> _addStrike() async {
+    if (_strikeBusy) return;
+    final confirmed = await _confirmStrike(
+      title: S.addStrikeQuestion,
+      body: S.addStrikeBody,
+      confirm: S.addStrike,
+    );
+    if (confirmed != true) return;
+    await _queueStrike(
+      () => widget.api.giveStrike(_device.id),
+      S.strikeQueued,
+    );
+  }
+
+  Future<void> _clearStrikes() async {
+    if (_strikeBusy) return;
+    final confirmed = await _confirmStrike(
+      title: S.clearStrikesQuestion,
+      body: S.clearStrikesBody,
+      confirm: S.clearStrikes,
+    );
+    if (confirmed != true) return;
+    await _queueStrike(
+      () => widget.api.forgiveStrikes(_device.id),
+      S.strikesCleared,
+    );
+  }
+
+  Future<void> _queueStrike(
+    Future<StrikeCommand> Function() send,
+    String done,
+  ) async {
+    setState(() => _strikeBusy = true);
+    try {
+      final command = await send();
+      if (!mounted) return;
+      setState(() {
+        _strikeCommands = [command, ..._strikeCommands];
+        _strikeBusy = false;
+      });
+      showInfoSnack(context, done);
+    } on AxoApiException catch (error) {
+      if (!mounted) return;
+      setState(() => _strikeBusy = false);
+      showErrorSnack(context, error);
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _strikeBusy = false);
+      showErrorSnack(context, S.strikeFailed(error));
+    }
+  }
+
+  Future<bool?> _confirmStrike({
+    required String title,
+    required String body,
+    required String confirm,
+  }) {
+    return showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(title),
+        content: Text(body),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: Text(S.cancel),
+          ),
+          FilledButton(
+            key: const Key('strike-confirm'),
+            onPressed: () => Navigator.of(context).pop(true),
+            child: Text(confirm),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final rows = _todayRows;
@@ -346,6 +450,19 @@ class _ChildScreenState extends State<ChildScreen> {
               ),
               const SizedBox(height: 10),
               HistoryStrip(days: _days.take(7).toList()),
+              if (!_strikesMissing) ...[
+                const SizedBox(height: 22),
+                StrikesCard(
+                  count: _state?.strikes ?? 0,
+                  threshold: axoStrikeThreshold,
+                  penaltyPoints: _state?.penaltyPoints,
+                  strikeDay: _state?.strikeDay,
+                  commands: _strikeCommands,
+                  busy: _strikeBusy,
+                  onAdd: _addStrike,
+                  onClear: _clearStrikes,
+                ),
+              ],
               if (!_activityFailed) ...[
                 const SizedBox(height: 26),
                 Text(

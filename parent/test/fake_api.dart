@@ -13,6 +13,8 @@ class FakeAxoApi implements AxoApi {
     this.days = const {},
     this.plays = const {},
     this.timers = const {},
+    this.strikeCommands = const {},
+    this.strikesMissing = false,
     this.signInError,
   });
 
@@ -24,7 +26,17 @@ class FakeAxoApi implements AxoApi {
   Map<String, List<DayRecord>> days;
   Map<String, List<GamePlay>> plays;
   Map<String, List<TimerSession>> timers;
+  Map<String, List<StrikeCommand>> strikeCommands;
+
+  /// Pretends the deployed backend has no `strike_commands` collection.
+  bool strikesMissing;
   String? signInError;
+
+  /// Commands queued during a test, newest first.
+  final Map<String, List<StrikeCommand>> _ownCommands = {};
+
+  /// Every strike a parent asked for, in order.
+  final List<({String deviceId, StrikeAction action})> strikeRequests = [];
 
   String? linkedDeviceId;
   LinkCode nextLinkCode = const LinkCode(id: 'lc1', code: '123456', url: '');
@@ -136,6 +148,45 @@ class FakeAxoApi implements AxoApi {
     String deviceId, {
     int limit = 50,
   }) async => (timers[deviceId] ?? const []).take(limit).toList();
+
+  @override
+  Future<List<StrikeCommand>> fetchStrikeCommands(
+    String deviceId, {
+    int limit = 20,
+  }) async {
+    if (strikesMissing) {
+      throw const AxoApiException(
+        'Not found on the Axo server.',
+        statusCode: 404,
+      );
+    }
+    return (_ownCommands[deviceId] ?? strikeCommands[deviceId] ?? const [])
+        .take(limit)
+        .toList();
+  }
+
+  @override
+  Future<StrikeCommand> giveStrike(String deviceId) async =>
+      _queueStrike(deviceId, StrikeAction.add);
+
+  @override
+  Future<StrikeCommand> forgiveStrikes(String deviceId) async =>
+      _queueStrike(deviceId, StrikeAction.clear);
+
+  StrikeCommand _queueStrike(String deviceId, StrikeAction action) {
+    strikeRequests.add((deviceId: deviceId, action: action));
+    final command = StrikeCommand(
+      id: 'cmd-${strikeRequests.length}',
+      action: action,
+      by: accountEmail,
+      createdAt: DateTime.now(),
+    );
+    _ownCommands[deviceId] = [
+      command,
+      ...(_ownCommands[deviceId] ?? strikeCommands[deviceId] ?? const []),
+    ];
+    return command;
+  }
 
   @override
   Future<LinkCode> createLinkCode() async => nextLinkCode;

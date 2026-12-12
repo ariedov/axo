@@ -63,18 +63,30 @@ class DeviceState {
     this.axoBond,
     this.axoEnergy,
     this.strikes,
+    this.strikeDay,
+    this.penaltyPoints,
   });
 
   final int points;
   final int? axoBond;
   final int? axoEnergy;
+
+  /// Strikes the child's phone currently holds (0 means none).
   final int? strikes;
+
+  /// The `YYYY-MM-DD` day the last strike was given on.
+  final String? strikeDay;
+
+  /// Points a strike run costs the child, set on the phone.
+  final int? penaltyPoints;
 
   factory DeviceState.fromJson(Map<String, dynamic> json) => DeviceState(
     points: _int(json['points']),
     axoBond: _nullableInt(json['axoBond']),
     axoEnergy: _nullableInt(json['axoEnergy']),
     strikes: _nullableInt(json['strikes']),
+    strikeDay: _day(json['strikeDay']),
+    penaltyPoints: _nullableInt(json['penaltyPoints']),
   );
 
   /// Plain-language mood derived from the bond value.
@@ -86,6 +98,50 @@ class DeviceState {
     if (bond >= 25) return 'Content';
     return 'Shy';
   }
+}
+
+/// A parent's instruction to the child's phone (`strike_commands`).
+///
+/// The phone stays the only writer of `device_state`, so a parent cannot set
+/// the strike count directly: they queue a command and the phone applies it on
+/// its next sync.
+class StrikeCommand {
+  const StrikeCommand({
+    required this.id,
+    required this.action,
+    this.by,
+    this.appliedAt,
+    this.createdAt,
+  });
+
+  final String id;
+  final StrikeAction action;
+
+  /// The parent account that asked, as the server recorded it.
+  final String? by;
+
+  /// When the phone applied it; null while the command is still waiting.
+  final DateTime? appliedAt;
+  final DateTime? createdAt;
+
+  bool get isPending => appliedAt == null;
+
+  factory StrikeCommand.fromJson(Map<String, dynamic> json) => StrikeCommand(
+    id: json['id']?.toString() ?? '',
+    action: StrikeAction.parse(json['action']?.toString()),
+    by: json['by']?.toString(),
+    appliedAt: parseServerDate(json['appliedAt']),
+    createdAt: parseServerDate(json['created']),
+  );
+}
+
+/// What a `strike_commands` row asks the phone to do.
+enum StrikeAction {
+  add,
+  clear;
+
+  static StrikeAction parse(String? raw) =>
+      raw == 'clear' ? StrikeAction.clear : StrikeAction.add;
 }
 
 /// One habit/task (`tasks` collection).
@@ -408,6 +464,12 @@ int _int(Object? raw) => switch (raw) {
   String value => int.tryParse(value) ?? 0,
   _ => 0,
 };
+
+/// A `YYYY-MM-DD` day field, or null when empty.
+String? _day(Object? raw) {
+  final text = raw?.toString().trim() ?? '';
+  return text.isEmpty ? null : text;
+}
 
 int? _nullableInt(Object? raw) {
   if (raw == null) return null;

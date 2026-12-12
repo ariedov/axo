@@ -189,6 +189,49 @@ class PocketBaseAxoApi implements AxoApi {
   }
 
   @override
+  Future<List<StrikeCommand>> fetchStrikeCommands(
+    String deviceId, {
+    int limit = 20,
+  }) async {
+    final records = await _guard(
+      () => _pb
+          .collection('strike_commands')
+          .getList(
+            perPage: limit,
+            filter: _deviceFilter(deviceId),
+            sort: '-created',
+          ),
+    );
+    return [
+      for (final record in records.items) StrikeCommand.fromJson(record.data),
+    ];
+  }
+
+  @override
+  Future<StrikeCommand> giveStrike(String deviceId) =>
+      _queueStrike(deviceId, StrikeAction.add);
+
+  @override
+  Future<StrikeCommand> forgiveStrikes(String deviceId) =>
+      _queueStrike(deviceId, StrikeAction.clear);
+
+  /// The phone is the only writer of `device_state`, so a parent only ever
+  /// queues the instruction; `by` fills in from the signed-in account.
+  Future<StrikeCommand> _queueStrike(
+    String deviceId,
+    StrikeAction action,
+  ) async {
+    final record = await _guard(
+      () => _pb
+          .collection('strike_commands')
+          .create(
+            body: {'device': deviceId, 'action': action.name},
+          ),
+    );
+    return StrikeCommand.fromJson(record.data);
+  }
+
+  @override
   Future<LinkCode> createLinkCode() async {
     final response = await _guard(
       () => _pb.send<Map<String, dynamic>>(
@@ -312,7 +355,10 @@ class PocketBaseAxoApi implements AxoApi {
     try {
       return await request();
     } on ClientException catch (error) {
-      throw AxoApiException(_message(error));
+      throw AxoApiException(
+        _message(error),
+        statusCode: error.statusCode,
+      );
     } on AxoApiException {
       rethrow;
     } catch (error) {

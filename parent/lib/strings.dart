@@ -253,6 +253,92 @@ class S {
   static String get focusRunning => _t('іде зараз', 'running now');
   static String get activity => _t('Активність', 'Activity');
 
+  // Strikes.
+  static String get strikes => _t('Страйки', 'Strikes');
+
+  /// Plural-aware Ukrainian: 1 страйк, 3 страйки, 5 страйків.
+  static String strikesLong(int count) {
+    if (isEnglish) return count == 1 ? '1 strike' : '$count strikes';
+    final rest = count % 100;
+    if (rest >= 11 && rest <= 14) return '$count страйків';
+    return switch (count % 10) {
+      1 => '$count страйк',
+      2 || 3 || 4 => '$count страйки',
+      _ => '$count страйків',
+    };
+  }
+
+  static String strikesCounter(int count, int threshold) =>
+      '$count/$threshold';
+
+  static String get noStrikes => _t('Страйків немає', 'No strikes');
+
+  /// `12 грудня` / `12 Dec` — a day without the time.
+  static String dayLabel(DateTime day) => '${day.day} ${monthName(day.month)}';
+
+  static String strikeDayLabel(DateTime day) => _t(
+    'Останній страйк: ${dayLabel(day)}',
+    'Last strike: ${dayLabel(day)}',
+  );
+
+  /// What a run of strikes costs, as the phone has it configured.
+  static String penaltyLine(int points, int threshold) => _t(
+    '${strikesLong(threshold)} — мінус ${pointsLong(points)}',
+    '${strikesLong(threshold)} cost ${pointsLong(points)}',
+  );
+
+  static String get addStrike => _t('Додати страйк', 'Add a strike');
+  static String get clearStrikes => _t('Скасувати страйки', 'Clear strikes');
+  static String get addStrikeQuestion => _t('Додати страйк?', 'Add a strike?');
+  static String get addStrikeBody => _t(
+    'Дитина побачить його на телефоні після наступної синхронізації.',
+    'Your child sees it on their phone at the next sync.',
+  );
+  static String get clearStrikesQuestion =>
+      _t('Скасувати всі страйки?', 'Clear all strikes?');
+  static String get clearStrikesBody => _t(
+    'Страйки зникнуть на телефоні дитини після наступної синхронізації.',
+    'They disappear from your child’s phone at the next sync.',
+  );
+  static String get strikeQueued => _t(
+    'Страйк додано — чекає на телефоні дитини.',
+    'Strike added — waiting for your child’s phone.',
+  );
+  static String get strikesCleared => _t(
+    'Страйки скасовано — чекає на телефоні дитини.',
+    'Strikes cleared — waiting for your child’s phone.',
+  );
+  static String get strikePending => _t('чекає', 'pending');
+  static String get strikeApplied => _t('застосовано', 'applied');
+
+  static String strikeCommandLabel(StrikeAction action) => switch (action) {
+    StrikeAction.add => _t('Додано страйк', 'Strike added'),
+    StrikeAction.clear => _t('Страйки скасовано', 'Strikes cleared'),
+  };
+
+  /// `Додано страйк · 12 груд, 18:20 · тато · чекає`.
+  ///
+  /// [by] is the parent account the server recorded, so two parents can see
+  /// whose strike they are looking at.
+  static String strikeCommandLine(
+    StrikeAction action,
+    DateTime? at,
+    bool pending, {
+    String? by,
+  }) {
+    final parts = <String>[strikeCommandLabel(action)];
+    if (at != null) parts.add(uploadLabel(at));
+    final who = by?.trim() ?? '';
+    if (who.isNotEmpty) parts.add(who);
+    parts.add(pending ? strikePending : strikeApplied);
+    return parts.join(' · ');
+  }
+
+  static String get recentStrikes => _t('Останні дії', 'Recent actions');
+
+  static String strikeFailed(Object error) =>
+      _t('Не вдалося передати страйк: $error', 'Could not send the strike: $error');
+
   static String moodLabel(int? bond) {
     if (bond == null) return _t('Невідомо', 'Unknown');
     if (bond >= 80) return _t('Радісний', 'Joyful');
