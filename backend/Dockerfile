@@ -32,10 +32,10 @@ WORKDIR /
 
 ENV AXO_PUBLIC_URL=https://parent.axo.dleibovych.com
 
-EXPOSE 8090
+EXPOSE 8091
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
-  CMD wget -q --spider http://127.0.0.1:8090/api/health || exit 1
+  CMD wget -q --spider http://127.0.0.1:8091/api/health || exit 1
 
 ENTRYPOINT ["axo-backend"]
-CMD ["serve", "--http=0.0.0.0:8090"]
+CMD ["serve", "--http=0.0.0.0:8091"]

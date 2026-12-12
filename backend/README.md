@@ -37,7 +37,7 @@ Flags:
 ```bash
 docker build -t axo-backend .
 docker run -d --name axo-backend \
-  -p 8090:8090 \
+  -p 8091:8091 \
   -v axo_pb_data:/pb_data \
   -e AXO_PUBLIC_URL=https://parent.axo.dleibovych.com \
   axo-backend
@@ -53,6 +53,16 @@ container is up:
 docker exec axo-backend axo-backend superuser upsert you@example.com 'a-long-password'
 docker exec axo-backend axo-backend parent:create dad@example.com 'a-long-password'
 ```
+
+Or with Compose, which builds, sets the public URL and keeps the volume named:
+
+```bash
+AXO_PUBLIC_URL=https://parent.axo.dleibovych.com docker compose up -d --build
+docker compose exec axo-backend axo-backend parent:create dad@example.com 'a-long-password'
+docker compose logs -f axo-backend
+```
+
+The container listens on **8091** (`8090` is left free for a local `serve`).
 
 The image runs from `/`, so PocketBase's default `./pb_data` resolves to
 `/pb_data`: `docker exec` commands hit the same database as `serve` with no

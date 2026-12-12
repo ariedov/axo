@@ -1,0 +1,22 @@
+services:
+  axo-backend:
+    build: .
+    image: axo-backend:latest
+    container_name: axo-backend
+    restart: unless-stopped
+    ports:
+      - "8091:8091"
+    environment:
+      # Public HTTPS origin used in QR links; override in .env or the shell.
+      AXO_PUBLIC_URL: ${AXO_PUBLIC_URL:-https://parent.axo.dleibovych.com}
+    volumes:
+      - axo_pb_data:/pb_data
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:8091/api/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+volumes:
+  axo_pb_data:
