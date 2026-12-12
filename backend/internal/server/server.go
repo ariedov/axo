@@ -48,6 +48,9 @@ func Register(app core.App, r *router.Router[*core.RequestEvent], publicURL stri
 	api := r.Group("/api/axo")
 	api.POST("/link/new", s.handleNewLink).Bind(apis.RequireAuth("users"))
 	api.POST("/link/claim", s.handleClaim)
+	// A parent unlinking a child revokes the phone's token; the record and its
+	// history stay in the family.
+	api.POST("/link/revoke", s.handleRevokeLink).Bind(apis.RequireAuth("users"))
 	api.GET("/device/me", s.handleDeviceMe)
 	api.POST("/upload", s.handleUpload)
 	api.POST("/import", s.handleParentImport).Bind(apis.RequireAuth("users"))

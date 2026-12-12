@@ -89,6 +89,23 @@ class PocketBaseAxoApi implements AxoApi {
   }
 
   @override
+  Future<ChildDevice> unlinkDevice(String deviceId) async {
+    await _guard(
+      () => _pb.send(
+        '/api/axo/link/revoke',
+        method: 'POST',
+        body: {'device': deviceId},
+      ),
+    );
+    // The revoke reply is a summary; read the record so the screen keeps the
+    // name, platform and last upload it was showing.
+    final record = await _guard(
+      () => _pb.collection('devices').getOne(deviceId),
+    );
+    return ChildDevice.fromJson(record.data);
+  }
+
+  @override
   Future<DeviceState?> fetchDeviceState(String deviceId) async {
     final records = await _guard(
       () => _pb

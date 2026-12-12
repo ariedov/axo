@@ -360,6 +360,43 @@ class _ChildScreenState extends State<ChildScreen> {
     }
   }
 
+  /// Cuts the link from this side. The child's history stays, so the parent
+  /// keeps the record; the phone simply cannot send anything any more.
+  Future<void> _unlink() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(S.unlinkChildTitle),
+        content: Text(S.unlinkChildBody(_device.name)),
+        actions: [
+          TextButton(
+            key: const Key('unlink-child-cancel'),
+            onPressed: () => Navigator.of(context).pop(false),
+            child: Text(S.cancel),
+          ),
+          FilledButton(
+            key: const Key('unlink-child-confirm'),
+            onPressed: () => Navigator.of(context).pop(true),
+            child: Text(S.unlinkChildConfirm),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    try {
+      final unlinked = await widget.api.unlinkDevice(_device.id);
+      if (!mounted) return;
+      setState(() => _device = unlinked);
+      showInfoSnack(context, S.childUnlinked(unlinked.name));
+    } on AxoApiException catch (error) {
+      if (!mounted) return;
+      showErrorSnack(context, error);
+    } catch (error) {
+      if (!mounted) return;
+      showErrorSnack(context, S.unlinkFailed(error));
+    }
+  }
+
   Future<void> _addTask() async {
     if (_loading) return;
     final changed = await Navigator.of(context).push<bool>(
@@ -479,6 +516,33 @@ class _ChildScreenState extends State<ChildScreen> {
             onPressed: _addTask,
             icon: const Icon(Icons.add_circle_outline_rounded),
           ),
+          if (!_device.isUnlinked)
+            PopupMenuButton<String>(
+              key: const Key('child-menu'),
+              tooltip: S.childMenu,
+              onSelected: (value) {
+                if (value == 'unlink') _unlink();
+              },
+              itemBuilder: (context) => [
+                PopupMenuItem<String>(
+                  key: const Key('unlink-child'),
+                  value: 'unlink',
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(Icons.link_off_rounded, size: 18),
+                      const SizedBox(width: 10),
+                      Flexible(
+                        child: Text(
+                          S.unlinkChild,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
         ],
       ),
       body: RefreshIndicator(
@@ -765,6 +829,12 @@ class _Header extends StatelessWidget {
             spacing: 10,
             runSpacing: 6,
             children: [
+              if (device.isUnlinked)
+                _HeaderPill(
+                  key: const Key('child-unlinked'),
+                  icon: Icons.link_off_rounded,
+                  label: S.unlinkedBadge,
+                ),
               if (state != null)
                 _HeaderPill(
                   icon: Icons.favorite_rounded,
@@ -828,7 +898,7 @@ class _DayBar extends StatelessWidget {
 }
 
 class _HeaderPill extends StatelessWidget {
-  const _HeaderPill({required this.icon, required this.label});
+  const _HeaderPill({required this.icon, required this.label, super.key});
 
   final IconData icon;
   final String label;

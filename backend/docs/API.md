@@ -54,12 +54,18 @@ and the raw code as linking input.
 POST /api/axo/link/claim
 Content-Type: application/json
 
-{"code": "ABCDEFGHJKLM", "name": "Марта", "platform": "android", "appVersion": "1.2.18"}
+{"code": "ABCDEFGHJKLM", "name": "Марта", "platform": "android", "appVersion": "1.2.18", "device": "p3sjqczhtaunffz"}
 ```
 
 `code` is required, the rest is optional (`name` defaults to `Axo`,
 `platform` to `other`). A code is single use and expires 10 minutes after it was
 created.
+
+`device` is the record the phone had before a parent unlinked it. When that
+record still belongs to the code's family and is unlinked, the phone takes it
+over — same `deviceId`, same history and points, and the parent's name for the
+child survives. A device that is still linked is never taken over: the claim
+creates a new one instead.
 
 `200 OK`
 
@@ -248,12 +254,32 @@ out twice.
    `claimed` and `device` points at the new device.
 4. Cancel: `DELETE` the link code record.
 
+### Unlink a child (parent)
+
+```
+POST /api/axo/link/revoke
+Authorization: <parent token>
+
+{"device": "p3sjqczhtaunffz"}
+```
+
+`200 OK` → `{"deviceId","deviceName","unlinkedAt"}`. The phone's token stops
+working, so its next upload, pull or `GET /api/axo/device/me` answers `401`.
+Nothing the child already sent is deleted: days, tasks, statuses, goals, plays,
+timers, strikes and points stay in the family, and the parent app keeps showing
+the child with `unlinkedAt` set. A new link code puts the same phone back on the
+same record (see the `device` field of the claim above). Unlinking twice is
+harmless and keeps the first `unlinkedAt`.
+
+Errors: `404` for a device of another family (it answers exactly like a missing
+one).
+
 ## Collections
 
 | Collection | Key fields |
 | --- | --- |
 | `users` (auth) | `email`, `password`, `name` |
-| `devices` | `user`, `name`, `platform`, `appVersion`, `linkedAt`, `lastUploadAt`, `lastExportAt`, `tokenHash` (hidden) |
+| `devices` | `user`, `family`, `name`, `platform`, `appVersion`, `linkedAt`, `unlinkedAt`, `lastUploadAt`, `lastExportAt`, `tokenHash` (hidden) |
 | `link_codes` | `user`, `code`, `status` (`pending`/`claimed`/`expired`), `expiresAt`, `device` |
 | `device_state` | one per device: `points`, `onboardingComplete`, `strikes`, `strikeDay`, `penaltyPoints`, game limit / completion bonus / streak bonus / day highlight / reminder / mood prefs, `language`, Axo `bond`/`energy`, timer prefs, `gamesPlayed`, `pointsEarned`, `timerMinutes` |
 | `tasks` | `device`, `taskId`, `title`, `points`, `icon`, `optional`, `todayOnly`, `weekdays`, `day`, `archived`, `source` (`kid`/`parent`) |

@@ -1,3 +1,4 @@
+import 'package:axo_parent/api/axo_api.dart';
 import 'package:axo_parent/models.dart';
 import 'package:axo_parent/screens/child_screen.dart';
 import 'package:axo_parent/theme.dart';
@@ -390,6 +391,93 @@ void main() {
     expect(find.byType(DatePickerDialog), findsOneWidget);
   });
 
+  testWidgets('unlinking asks first and can be cancelled', (tester) async {
+    final api = FakeAxoApi(
+      devices: const [ChildDevice(id: 'dev1', name: 'Mia', platform: 'android')],
+    );
+    await tester.pumpWidget(_wrap(api));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('child-menu')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('unlink-child')));
+    await tester.pumpAndSettle();
+
+    // The warning says what is lost and what is kept.
+    expect(find.text('Unlink this child?'), findsOneWidget);
+    expect(find.textContaining('will stop sending data'), findsOneWidget);
+    expect(find.textContaining('already stored stays'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('unlink-child-cancel')));
+    await tester.pumpAndSettle();
+
+    expect(api.unlinkedDeviceIds, isEmpty);
+    expect(find.byKey(const Key('child-menu')), findsOneWidget);
+  });
+
+  testWidgets('confirming unlinks the child and marks the screen', (
+    tester,
+  ) async {
+    final api = FakeAxoApi(
+      devices: const [ChildDevice(id: 'dev1', name: 'Mia', platform: 'android')],
+    );
+    await tester.pumpWidget(_wrap(api));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('child-menu')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('unlink-child')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('unlink-child-confirm')));
+    await tester.pumpAndSettle();
+
+    expect(api.unlinkedDeviceIds, ['dev1']);
+    expect(find.byKey(const Key('child-unlinked')), findsOneWidget);
+    expect(find.text('Mia is unlinked.'), findsOneWidget);
+    // Nothing left to unlink.
+    expect(find.byKey(const Key('child-menu')), findsNothing);
+  });
+
+  testWidgets('an unlinked child says so and keeps its history', (
+    tester,
+  ) async {
+    final api = FakeAxoApi(
+      devices: const [ChildDevice(id: 'dev1', name: 'Mia', platform: 'android')],
+    );
+    await tester.pumpWidget(
+      _wrap(
+        api,
+        device: ChildDevice(
+          id: 'dev1',
+          name: 'Mia',
+          platform: 'android',
+          unlinkedAt: DateTime.utc(2026, 12, 12, 20, 30),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('child-unlinked')), findsOneWidget);
+    expect(find.byKey(const Key('child-menu')), findsNothing);
+  });
+
+  testWidgets('a refused unlink leaves the child linked', (tester) async {
+    final api = FakeAxoApi(
+      devices: const [ChildDevice(id: 'dev1', name: 'Mia', platform: 'android')],
+    )..unlinkError = const AxoApiException('Axo server: no such child');
+    await tester.pumpWidget(_wrap(api));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('child-menu')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('unlink-child')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('unlink-child-confirm')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('child-unlinked')), findsNothing);
+    expect(find.byKey(const Key('child-menu')), findsOneWidget);
+  });
 }
 
 FakeAxoApi _statusApi(TaskStatus status) => FakeAxoApi(

@@ -110,6 +110,29 @@ class FakeAxoApi implements AxoApi {
     return renamed;
   }
 
+  /// Every child a test unlinked, in order.
+  final List<String> unlinkedDeviceIds = [];
+
+  /// Set to make the next unlink fail the way the server would.
+  Object? unlinkError;
+
+  @override
+  Future<ChildDevice> unlinkDevice(String deviceId) async {
+    if (unlinkError != null) throw unlinkError!;
+    unlinkedDeviceIds.add(deviceId);
+    final at = DateTime.utc(2026, 12, 12, 20, 30);
+    final device = devices.firstWhere(
+      (device) => device.id == deviceId,
+      orElse: () => ChildDevice(id: deviceId, name: 'Axo'),
+    );
+    final unlinked = device.copyWith(unlinkedAt: at);
+    devices = [
+      for (final existing in devices)
+        if (existing.id == deviceId) unlinked else existing,
+    ];
+    return unlinked;
+  }
+
   @override
   Future<DeviceState?> fetchDeviceState(String deviceId) async =>
       states[deviceId];

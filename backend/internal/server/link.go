@@ -67,6 +67,11 @@ type claimRequest struct {
 	Name       string `json:"name"`
 	Platform   string `json:"platform"`
 	AppVersion string `json:"appVersion"`
+
+	// Device is the record this phone had before a parent unlinked it. When it
+	// still belongs to the code's family and is unlinked, the phone takes that
+	// record over instead of starting a second child with no history.
+	Device string `json:"device"`
 }
 
 type claimResponse struct {
@@ -127,24 +132,33 @@ func (s *Server) handleClaim(e *core.RequestEvent) error {
 	}
 
 	plain, hash := newDeviceToken()
-	device := core.NewRecord(devices)
-	device.Set("user", codeRecord.GetString("user"))
-	device.Set("family", codeRecord.GetString("family"))
-	device.Set("name", name)
+	device := s.unlinkedDevice(strings.TrimSpace(payload.Device), codeRecord.GetString("family"))
+	reused := device != nil
+	if !reused {
+		device = core.NewRecord(devices)
+		device.Set("user", codeRecord.GetString("user"))
+		device.Set("family", codeRecord.GetString("family"))
+		device.Set("name", name)
+	}
 	device.Set("platform", platform)
 	device.Set("appVersion", strings.TrimSpace(payload.AppVersion))
 	device.Set("linkedAt", types.NowDateTime())
+	device.Set("unlinkedAt", "")
 	device.Set("tokenHash", hash)
 
 	err = s.app.RunInTransaction(func(tx core.App) error {
 		if err := tx.Save(device); err != nil {
 			return err
 		}
-		state := core.NewRecord(states)
-		state.Set("device", device.Id)
-		defaultState(state)
-		if err := tx.Save(state); err != nil {
-			return err
+		// A phone that comes back keeps the record it had, so its points,
+		// tasks and history stay where the parent left them.
+		if !reused {
+			state := core.NewRecord(states)
+			state.Set("device", device.Id)
+			defaultState(state)
+			if err := tx.Save(state); err != nil {
+				return err
+			}
 		}
 		codeRecord.Set("status", "claimed")
 		codeRecord.Set("device", device.Id)
@@ -173,6 +187,66 @@ func (s *Server) handleDeviceMe(e *core.RequestEvent) error {
 		response["state"] = state.PublicExport()
 	}
 	return e.JSON(http.StatusOK, response)
+}
+
+// unlinkedDevice is the record a phone may take over when it links again: only
+// a device of the same family that a parent unlinked qualifies, so a stale or
+// guessed id can never capture somebody else's child.
+func (s *Server) unlinkedDevice(id, family string) *core.Record {
+	if id == "" || family == "" {
+		return nil
+	}
+	device, err := s.app.FindRecordById("devices", id)
+	if err != nil || device.GetString("family") != family || device.GetString("unlinkedAt") == "" {
+		return nil
+	}
+	return device
+}
+
+type revokeRequest struct {
+	Device string `json:"device"`
+}
+
+type revokeResponse struct {
+	DeviceID   string `json:"deviceId"`
+	DeviceName string `json:"deviceName"`
+	UnlinkedAt string `json:"unlinkedAt"`
+}
+
+// handleRevokeLink is a parent unlinking a child. The phone's token stops
+// working, so its next upload is refused, and the device is marked unlinked.
+// Everything the child already sent stays in the family: a parent removes the
+// connection, not the record, and a new link code puts the same phone back on
+// the same device.
+func (s *Server) handleRevokeLink(e *core.RequestEvent) error {
+	if e.Auth == nil {
+		return e.UnauthorizedError("sign in as a parent first", nil)
+	}
+	var body revokeRequest
+	if err := e.BindBody(&body); err != nil || strings.TrimSpace(body.Device) == "" {
+		return e.BadRequestError(`expected {"device":"…"}`, nil)
+	}
+	device, err := s.app.FindRecordById("devices", strings.TrimSpace(body.Device))
+	if err != nil || device.GetString("family") == "" || device.GetString("family") != e.Auth.GetString("family") {
+		// Another family's child answers exactly like a missing one.
+		return e.NotFoundError("no such child", nil)
+	}
+	if device.GetString("unlinkedAt") == "" {
+		// Only the hash of the token is stored, so replacing it is enough to
+		// make the phone's copy worthless.
+		_, dead := newDeviceToken()
+		device.Set("tokenHash", dead)
+		device.Set("linkedAt", "")
+		device.Set("unlinkedAt", types.NowDateTime())
+		if err := s.app.Save(device); err != nil {
+			return e.InternalServerError("could not unlink the child", nil)
+		}
+	}
+	return e.JSON(http.StatusOK, revokeResponse{
+		DeviceID:   device.Id,
+		DeviceName: device.GetString("name"),
+		UnlinkedAt: device.GetDateTime("unlinkedAt").Time().UTC().Format(time.RFC3339),
+	})
 }
 
 // handleLinkPage is what a phone camera opens: it bounces the browser into the

@@ -151,6 +151,26 @@ class S {
     'Не вдалося перейменувати: $error',
     'Could not rename the child: $error',
   );
+  static String get childMenu => _t('Більше', 'More');
+  static String get unlinkChild => _t('Від’єднати дитину', 'Unlink this child');
+  static String get unlinkChildTitle =>
+      _t('Від’єднати дитину?', 'Unlink this child?');
+  static String unlinkChildBody(String name) => _t(
+    '«$name» більше не надсилатиме дані, і нові дні тут не з’являтимуться. '
+        'Уся вже збережена історія залишиться. Щоб підключити телефон знову, '
+        'знадобиться новий код із застосунку дитини.',
+    '$name will stop sending data and new days will not show up here. '
+        'Everything already stored stays. Connecting the phone again needs a '
+        'new code from the child\'s app.',
+  );
+  static String get unlinkChildConfirm => _t('Від’єднати', 'Unlink');
+  static String childUnlinked(String name) =>
+      _t('«$name» від’єднано.', '$name is unlinked.');
+  static String unlinkFailed(Object error) => _t(
+    'Не вдалося від’єднати: $error',
+    'Could not unlink the child: $error',
+  );
+  static String get unlinkedBadge => _t('Від’єднано', 'Unlinked');
   static String get markVerified => _t('Позначити виконаним', 'Mark verified');
   static String get markReady => _t('Позначити готовим', 'Mark ready');
   static String get editTask => _t('Редагувати завдання', 'Edit task');

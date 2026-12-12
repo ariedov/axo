@@ -44,6 +44,12 @@ abstract class AxoApi {
     required String name,
   });
 
+  /// Unlinks a child: the phone's token stops working, so it cannot upload or
+  /// pull any more, while every day it already sent stays in the family.
+  ///
+  /// The returned device carries `unlinkedAt`; unlinking twice is harmless.
+  Future<ChildDevice> unlinkDevice(String deviceId);
+
   Future<DeviceState?> fetchDeviceState(String deviceId);
 
   Future<List<AxoTask>> fetchTasks(String deviceId);

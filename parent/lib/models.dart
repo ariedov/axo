@@ -24,6 +24,7 @@ class ChildDevice {
     this.platform = 'other',
     this.appVersion,
     this.lastUploadAt,
+    this.unlinkedAt,
   });
 
   final String id;
@@ -32,20 +33,30 @@ class ChildDevice {
   final String? appVersion;
   final DateTime? lastUploadAt;
 
+  /// When a parent unlinked this child; null while the link is live.
+  ///
+  /// The record and its history stay in the family either way — the phone just
+  /// cannot send anything any more.
+  final DateTime? unlinkedAt;
+
+  bool get isUnlinked => unlinkedAt != null;
+
   factory ChildDevice.fromJson(Map<String, dynamic> json) => ChildDevice(
     id: json['id']?.toString() ?? '',
     name: json['name']?.toString() ?? 'Axo',
     platform: json['platform']?.toString() ?? 'other',
     appVersion: json['appVersion']?.toString(),
     lastUploadAt: parseServerDate(json['lastUploadAt']),
+    unlinkedAt: parseServerDate(json['unlinkedAt']),
   );
 
-  ChildDevice copyWith({String? name}) => ChildDevice(
+  ChildDevice copyWith({String? name, DateTime? unlinkedAt}) => ChildDevice(
     id: id,
     name: name ?? this.name,
     platform: platform,
     appVersion: appVersion,
     lastUploadAt: lastUploadAt,
+    unlinkedAt: unlinkedAt ?? this.unlinkedAt,
   );
 
   String get platformLabel => switch (platform) {
