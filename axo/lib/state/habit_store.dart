@@ -401,6 +401,7 @@ class HabitStore extends ChangeNotifier {
     celebrating = false;
     await syncReminders();
     notifyListeners();
+    _scheduleUpload();
   }
 
   void _armDayTimer() {
@@ -1912,6 +1913,10 @@ class HabitStore extends ChangeNotifier {
       final isToday = row.day == today;
       final remote = TaskStatus.fromWire(row.status);
       if (remote == null) continue;
+      // The phone is the only writer of its own status transitions. A row it
+      // uploaded earlier comes back on the next pull; applying that echo would
+      // raise a task the child has just sent back to pending.
+      if (row.updatedBy == 'kid') continue;
       if (!isToday && remote != TaskStatus.verified) continue;
       final task = _taskOn(row.taskId, isToday ? null : row.day);
       if (task == null) continue;

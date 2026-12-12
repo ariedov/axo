@@ -125,6 +125,11 @@ made in the last few minutes. The server already protects parent edits newer
 than the upload's `exportedAt`, but the task list itself should be applied
 client-side.
 
+`taskStatuses` rows carry `updatedBy`: `kid` for a row the phone's own upload
+wrote, `parent` for a row changed in the parent app or replayed by a restore.
+The kid app skips `kid` rows when merging: they are echoes of its own state, and
+applying them would raise a task the child had just sent back to pending.
+
 Task rows use the kid app's own task ids (`taskId`), so a parent-created task
 arrives with `source: "parent"`, and `archived: true` means "remove this task".
 
@@ -169,7 +174,9 @@ PATCH /api/collections/task_statuses/records/<statusId>
 
 If the child has not uploaded today yet there is no status row; create one with
 `device`, `day`, `taskId`, `status`, `title`, `points`, `optional` and
-`updatedBy: "parent"`.
+`updatedBy: "parent"`. The child's next upload only overwrites it when the
+export is newer than that edit, and then the row becomes `updatedBy: "kid"`
+again.
 
 Remove a task: `PATCH /api/collections/tasks/records/<id>` with
 `{"archived": true}` (keeps history).

@@ -309,7 +309,6 @@ func importStatuses(tx core.App, device *core.Record, snap *axo.Snapshot, stats 
 			record.Set("device", device.Id)
 			record.Set("day", state.Day)
 			record.Set("taskId", state.TaskID)
-			record.Set("updatedBy", "kid")
 			created = true
 		}
 		// The parent wins over a upload made before their change, otherwise the
@@ -318,12 +317,19 @@ func importStatuses(tx core.App, device *core.Record, snap *axo.Snapshot, stats 
 		if !opts.Authoritative && !created && record.GetString("updatedBy") == "parent" && record.GetDateTime("updated").Time().After(snap.ExportedAt) {
 			continue
 		}
+		// A normal upload is the phone taking ownership of the row; a parent
+		// restore is a parent edit, so the phone applies it like any other.
+		updatedBy := "kid"
+		if opts.Authoritative {
+			updatedBy = "parent"
+		}
 		changed := assign(record, map[string]any{
-			"status":   state.Status,
-			"title":    state.Title,
-			"points":   state.Points,
-			"icon":     state.Icon,
-			"optional": state.Optional,
+			"status":    state.Status,
+			"title":     state.Title,
+			"points":    state.Points,
+			"icon":      state.Icon,
+			"optional":  state.Optional,
+			"updatedBy": updatedBy,
 		})
 		if created || changed {
 			if err := tx.Save(record); err != nil {

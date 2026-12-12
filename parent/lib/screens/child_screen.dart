@@ -295,9 +295,9 @@ class _ChildScreenState extends State<ChildScreen> {
                 enabled: row.status != TaskStatus.verified,
                 onTap: () => Navigator.of(context).pop(_TaskAction.verify),
               ),
-              // Only upward moves are offered. The child's phone merges
-              // verified > submitted > pending and never demotes, so a
-              // send-back here would revert on the next sync.
+              // Only upward moves are offered. The child's phone keeps its own
+              // undo and merges a parent's row upwards only, so a send-back
+              // here would be ignored on the next sync.
               if (row.status == TaskStatus.pending)
                 ListTile(
                   key: const Key('action-ready'),

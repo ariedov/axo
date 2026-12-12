@@ -100,6 +100,7 @@ class AxoRemoteStatus {
     required this.status,
     this.title,
     this.points,
+    this.updatedBy,
   });
 
   final String taskId;
@@ -110,6 +111,10 @@ class AxoRemoteStatus {
   final String? title;
   final int? points;
 
+  /// `kid` when the phone's own upload wrote the row, `parent` when the parent
+  /// app changed it. A kid row is an echo of local state, not a new decision.
+  final String? updatedBy;
+
   factory AxoRemoteStatus.fromJson(Map<String, dynamic> json) {
     return AxoRemoteStatus(
       taskId: json['taskId'] as String,
@@ -117,6 +122,7 @@ class AxoRemoteStatus {
       status: json['status'] as String? ?? 'pending',
       title: json['title'] as String?,
       points: (json['points'] as num?)?.toInt(),
+      updatedBy: json['updatedBy'] as String?,
     );
   }
 }

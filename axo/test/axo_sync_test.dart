@@ -1068,6 +1068,74 @@ void main() {
       },
     );
 
+    test('a child undo survives the phone\'s own old completion', () async {
+      final backend = statusBackend([
+        {
+          'taskId': 't1',
+          'day': _today,
+          'status': 'submitted',
+          'updatedBy': 'kid',
+        },
+      ]);
+      final store = buildStore(
+        syncRepo: _linkedRepo(),
+        apiFactory: backend.api,
+        tasks: const [
+          HabitTask(
+            id: 't1',
+            title: 'Прибрати',
+            points: 3,
+            icon: 'star',
+            status: TaskStatus.submitted,
+          ),
+        ],
+      );
+      await store.load();
+      await store.unsubmit('t1');
+
+      final ok = await store.syncNow();
+
+      expect(ok, isTrue);
+      expect(store.tasks.single.status, TaskStatus.pending);
+      expect(store.lastAppliedStatuses, 0);
+      store.dispose();
+    });
+
+    test('a parent verification still raises a task sent back', () async {
+      final backend = statusBackend([
+        {
+          'taskId': 't1',
+          'day': _today,
+          'status': 'verified',
+          'updatedBy': 'parent',
+        },
+      ]);
+      final store = buildStore(
+        syncRepo: _linkedRepo(),
+        apiFactory: backend.api,
+        tasks: const [
+          HabitTask(
+            id: 't1',
+            title: 'Прибрати',
+            points: 3,
+            icon: 'star',
+            status: TaskStatus.submitted,
+          ),
+          HabitTask(id: 't2', title: 'Полити квіти', points: 2, icon: 'star'),
+        ],
+      );
+      await store.load();
+      await store.unsubmit('t1');
+
+      await store.syncNow();
+
+      final task = store.tasks.firstWhere((task) => task.id == 't1');
+      expect(task.status, TaskStatus.verified);
+      expect(store.totalPoints, 3, reason: 'the day is not complete yet');
+      expect(store.lastAppliedStatuses, 1);
+      store.dispose();
+    });
+
     test('a stale completion does not undo a verification', () async {
       final backend = statusBackend([
         {'taskId': 't1', 'day': _today, 'status': 'submitted'},

@@ -1,8 +1,9 @@
 import 'today.dart';
 
-/// How far a task has got. The order is the merge order: when a refresh and
-/// the phone disagree, sync keeps the higher state, so a task is never lowered
-/// by a merge (see [HabitStore]).
+/// How far a task has got. The order is the merge order: when a parent's
+/// decision and the phone disagree, sync keeps the higher state, so a task is
+/// never lowered by a parent's row. The phone's own rows are echoes and are
+/// skipped, which is what lets the child undo a completion (see [HabitStore]).
 enum TaskStatus {
   pending,
   submitted,

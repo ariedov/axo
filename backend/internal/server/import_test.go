@@ -82,6 +82,9 @@ func TestParentRestoresAnOldBackup(t *testing.T) {
 	if status.GetString("status") != "verified" {
 		t.Fatalf("restored status = %q, want the file's verified", status.GetString("status"))
 	}
+	if status.GetString("updatedBy") != "parent" {
+		t.Fatalf("restored updatedBy = %q, want parent", status.GetString("updatedBy"))
+	}
 
 	// The highlight travels with the file.
 	highlighted, err := f.app.FindFirstRecordByFilter("days", "device = {:d} && day = '2026-09-21'",
