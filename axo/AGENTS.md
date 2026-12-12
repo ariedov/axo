@@ -58,6 +58,8 @@ Contract: `../backend/docs/API.md`. Privacy copy (`S.privacyBody`, `docs/privacy
 
 Interactive widgets used in tests need stable `Key`s (see existing `Key('settings-…')`, `Key('game-$id')`). Home widget tests set a tall `tester.view.physicalSize`.
 
+`TaskTile` (`lib/widgets/task_tile.dart`) is one content-sized row: a 32px status mark, the title (max 2 lines), a `+N очки` / status line and the action. Nothing sets a fixed card height — only `TaskTile.actionHeight` is fixed — so a two-line title makes the card taller instead of clipping. Keep it that way; the test `task tile is one compact line and grows for a long title` measures both cases.
+
 Spelling/translation prompts use Material icons via `PictureIcons`, not emoji (Nunito has no color-emoji glyphs). Every `emoji` in `assets/data/spelling_words.json` and `translations.json` must be in that map — covered by the test `every spelling and translation picture has an icon`.
 
 ## Release

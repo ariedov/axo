@@ -60,6 +60,7 @@ import 'package:app/widgets/game_card.dart';
 import 'package:app/widgets/game_input_body.dart';
 import 'package:app/widgets/game_plays_banner.dart';
 import 'package:app/widgets/game_scaffold.dart';
+import 'package:app/widgets/task_tile.dart';
 import 'package:app/widgets/game_setup_body.dart';
 import 'package:app/widgets/task_icons.dart';
 import 'package:app/widgets/timer_clock.dart';
@@ -6859,6 +6860,49 @@ void main() {
     expect(store.sync.serverUri, AppConfig.defaultServerUri);
     expect(find.text(AppConfig.defaultServerUri.authority), findsOneWidget);
     expect(find.byKey(const Key('sync-send')), findsOneWidget);
+  });
+
+  testWidgets('task tile is one compact line and grows for a long title', (
+    tester,
+  ) async {
+    final clock = DateTime(2026, 8, 26, 9);
+    final store = testStore(
+      tasks: const [
+        HabitTask(id: 'short', title: 'Читати', points: 3, icon: 'read'),
+        HabitTask(
+          id: 'long',
+          title: 'Дуже довга назва завдання, яка не вміщається в один рядок',
+          points: 3,
+          icon: 'read',
+        ),
+      ],
+      now: () => clock,
+    );
+    await store.load();
+    tester.view.physicalSize = const Size(800, 1600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(AxolotlApp(store: store));
+    await tester.pump();
+
+    final tiles = find.byType(TaskTile);
+    expect(tiles, findsNWidgets(2));
+    final shortTile = tester.getSize(tiles.at(0));
+    final longTile = tester.getSize(tiles.at(1));
+
+    expect(shortTile.height, lessThan(80), reason: 'one line, not 128');
+    expect(
+      longTile.height,
+      greaterThan(shortTile.height),
+      reason: 'a two-line title grows the card',
+    );
+    expect(
+      tester.getSize(find.byType(CircleAvatar).first),
+      const Size(32, 32),
+      reason: 'compact status icon',
+    );
   });
 
   testWidgets('linked parent settings show the server and send button', (

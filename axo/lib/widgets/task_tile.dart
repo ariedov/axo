@@ -6,6 +6,8 @@ import '../strings.dart';
 import '../theme.dart';
 import 'task_icons.dart';
 
+/// One task row: a compact single line that grows only when the title needs a
+/// second line.
 class TaskTile extends StatelessWidget {
   const TaskTile({
     super.key,
@@ -16,9 +18,8 @@ class TaskTile extends StatelessWidget {
     this.enabled = true,
   });
 
-  static const height = 128.0;
-  static const actionHeight = 48.0;
-  static const _actionSlot = 148.0;
+  /// Only the action keeps a fixed height; the card itself is content-sized.
+  static const actionHeight = 44.0;
 
   final HabitTask task;
   final VoidCallback onSubmit;
@@ -34,92 +35,80 @@ class TaskTile extends StatelessWidget {
       TaskStatus.verified => (AppColors.done, AppColors.teal),
     };
 
-    final titleStyle = Theme.of(context).textTheme.titleMedium?.copyWith(
+    final text = Theme.of(context).textTheme;
+    final titleStyle = text.titleMedium?.copyWith(
       fontWeight: FontWeight.w800,
-      height: 1.2,
+      height: 1.15,
       decoration: task.isVerified ? TextDecoration.lineThrough : null,
+    );
+    final metaStyle = text.bodySmall?.copyWith(
+      fontWeight: FontWeight.w700,
+      height: 1.15,
+    );
+    final statusStyle = metaStyle?.copyWith(
+      color: task.isVerified ? AppColors.tealDark : AppColors.goldDeep,
     );
 
     return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+      padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
       child: Material(
         color: colors.$1,
-        borderRadius: BorderRadius.circular(22),
+        borderRadius: BorderRadius.circular(20),
         child: Container(
-          height: height,
-          padding: const EdgeInsets.fromLTRB(14, 12, 12, 12),
+          padding: const EdgeInsets.fromLTRB(12, 8, 10, 8),
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(22),
+            borderRadius: BorderRadius.circular(20),
             border: Border.all(color: colors.$2, width: 2),
           ),
-          child: Stack(
+          child: Row(
             children: [
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      _StatusMark(status: task.status, icon: task.icon),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Text(
-                          task.title,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: titleStyle,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const Spacer(),
-                  Align(
-                    alignment: Alignment.bottomRight,
-                    child: _Action(
-                      task: task,
-                      onSubmit: onSubmit,
-                      onUnsubmit: onUnsubmit,
-                      onVerify: onVerify,
-                      enabled: enabled,
-                    ),
-                  ),
-                ],
-              ),
-              Positioned(
-                left: 0,
-                bottom: 0,
-                child: IgnorePointer(
-                  child: Text(
-                    S.plusPoints(task.points),
-                    maxLines: 1,
-                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                      color: AppColors.pinkDark,
-                      fontWeight: FontWeight.w800,
-                      height: 1.15,
-                    ),
-                  ),
-                ),
-              ),
-              if (task.status != TaskStatus.pending)
-                Positioned(
-                  left: 0,
-                  right: _actionSlot,
-                  bottom: 20,
-                  child: IgnorePointer(
-                    child: Text(
-                      task.isSubmitted ? S.waiting : S.verified,
+              _StatusMark(status: task.status, icon: task.icon),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      task.title,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        color: task.isVerified
-                            ? AppColors.tealDark
-                            : AppColors.goldDeep,
-                        fontWeight: FontWeight.w700,
-                        height: 1.15,
-                      ),
+                      style: titleStyle,
                     ),
-                  ),
+                    const SizedBox(height: 2),
+                    Row(
+                      children: [
+                        Text(
+                          S.plusPoints(task.points),
+                          maxLines: 1,
+                          style: metaStyle?.copyWith(
+                            color: AppColors.pinkDark,
+                          ),
+                        ),
+                        if (task.status != TaskStatus.pending) ...[
+                          const SizedBox(width: 6),
+                          Flexible(
+                            child: Text(
+                              task.isSubmitted ? S.waiting : S.verified,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: statusStyle,
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ],
                 ),
+              ),
+              const SizedBox(width: 8),
+              _Action(
+                task: task,
+                onSubmit: onSubmit,
+                onUnsubmit: onUnsubmit,
+                onVerify: onVerify,
+                enabled: enabled,
+              ),
             ],
           ),
         ),
@@ -137,20 +126,20 @@ class _StatusMark extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return CircleAvatar(
-      radius: 24,
+      radius: 16,
       backgroundColor: Colors.white,
       child: switch (status) {
         TaskStatus.verified => const Icon(
           Icons.check_rounded,
           color: AppColors.tealDark,
-          size: 28,
+          size: 20,
         ),
         TaskStatus.submitted => const Icon(
           Icons.hourglass_top_rounded,
           color: AppColors.goldDeep,
-          size: 26,
+          size: 18,
         ),
-        TaskStatus.pending => TaskGlyph(icon, size: 26),
+        TaskStatus.pending => TaskGlyph(icon, size: 20),
       },
     );
   }
@@ -174,12 +163,12 @@ class _Action extends StatelessWidget {
   static const _labelStyle = TextStyle(
     fontFamily: 'Nunito',
     fontWeight: FontWeight.w800,
-    fontSize: 16,
+    fontSize: 15,
   );
 
   ButtonStyle get _buttonStyle => FilledButton.styleFrom(
     minimumSize: const Size(0, TaskTile.actionHeight),
-    padding: const EdgeInsets.symmetric(horizontal: 16),
+    padding: const EdgeInsets.symmetric(horizontal: 14),
     tapTargetSize: MaterialTapTargetSize.shrinkWrap,
     textStyle: _labelStyle,
   );
@@ -190,7 +179,7 @@ class _Action extends StatelessWidget {
       return const Icon(
         Icons.verified_rounded,
         color: AppColors.tealDark,
-        size: 32,
+        size: 28,
       );
     }
 
@@ -203,7 +192,7 @@ class _Action extends StatelessWidget {
             tooltip: S.notYet,
             visualDensity: VisualDensity.compact,
             padding: EdgeInsets.zero,
-            constraints: const BoxConstraints(minWidth: 36, minHeight: 48),
+            constraints: const BoxConstraints(minWidth: 32, minHeight: 44),
             icon: const Icon(Icons.undo_rounded),
             color: AppColors.muted,
           ),
