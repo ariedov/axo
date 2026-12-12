@@ -9,6 +9,13 @@ import 'package:material_ui/material_ui.dart';
 
 import 'fake_api.dart';
 
+/// Calendar days back, not 24-hour steps: `Duration(days:)` across a DST
+/// boundary lands on the neighbouring date.
+String _dayBack(int days, [DateTime? from]) {
+  final now = from ?? DateTime.now();
+  return dayKey(DateTime(now.year, now.month, now.day - days));
+}
+
 const _device = ChildDevice(id: 'dev1', name: 'Mia', platform: 'android');
 
 Widget _wrap(Widget child) =>
@@ -175,9 +182,9 @@ void main() {
           GoodThingsCard(
             days: [
               DayRecord(day: dayKey(now), highlight: 'Helped with dinner'),
-              DayRecord(day: dayKey(now.subtract(const Duration(days: 1)))),
+              DayRecord(day: _dayBack(1, now)),
               DayRecord(
-                day: dayKey(now.subtract(const Duration(days: 2))),
+                day: _dayBack(2, now),
                 highlight: 'Was kind at school',
               ),
             ],

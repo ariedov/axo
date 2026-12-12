@@ -27,6 +27,13 @@ AxoTask _task(
   );
 }
 
+/// Calendar days back, not 24-hour steps: `Duration(days:)` across a DST
+/// boundary lands on the neighbouring date.
+String _dayBack(int days, [DateTime? from]) {
+  final now = from ?? DateTime.now();
+  return dayKey(DateTime(now.year, now.month, now.day - days));
+}
+
 Widget _wrap(FakeAxoApi api, {ChildDevice device = _device}) {
   return MaterialApp(
     theme: buildAxoTheme(),
@@ -178,7 +185,7 @@ void main() {
             taskId: 'yesterday',
             title: 'Yesterday only',
             todayOnly: true,
-            day: dayKey(today.subtract(const Duration(days: 1))),
+            day: _dayBack(1),
           ),
           AxoTask(
             recordId: 'rec-other',
@@ -293,7 +300,7 @@ void main() {
     tester,
   ) async {
     final today = dayKey(DateTime.now());
-    final past = dayKey(DateTime.now().subtract(const Duration(days: 84)));
+    final past = _dayBack(84);
     final api = _historyApi();
     await tester.pumpWidget(_wrap(api));
     await tester.pumpAndSettle();
@@ -331,7 +338,7 @@ void main() {
     final extra = [
       for (var index = 1; index <= 60; index++)
         DayRecord(
-          day: dayKey(DateTime.now().subtract(Duration(days: index))),
+          day: _dayBack(index),
           completed: index % 3,
           total: 3,
         ),
@@ -353,7 +360,7 @@ void main() {
   testWidgets('a recorded day without tasks says so on the day itself', (
     tester,
   ) async {
-    final past = dayKey(DateTime.now().subtract(const Duration(days: 84)));
+    final past = _dayBack(84);
     final api = FakeAxoApi(
       tasks: {
         'dev1': [_task('a', 'Brush teeth')],
@@ -501,7 +508,7 @@ FakeAxoApi _statusApi(TaskStatus status) => FakeAxoApi(
 
 FakeAxoApi _historyApi() {
   final today = dayKey(DateTime.now());
-  final past = dayKey(DateTime.now().subtract(const Duration(days: 84)));
+  final past = _dayBack(84);
   return FakeAxoApi(
     states: {'dev1': const DeviceState(points: 12)},
     tasks: {
