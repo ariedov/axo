@@ -56,6 +56,8 @@ Contract: `../backend/docs/API.md`. Privacy copy (`S.privacyBody`, `docs/privacy
 
 ## UI / assets
 
+Every event the parent app shows is uploaded as soon as it happens: `_scheduleUpload()` (debounced ~300 ms, hash-deduped) is called from `tryAwardGamePlay` for games, `saveDayHighlight` for good things, and all five timer transitions (start/pause/resume/abandon/complete). A new user-visible action that changes `gamePlays`, `history.highlights` or `timer` must call `_scheduleUpload()` too, or the parent app lags until the next sync.
+
 Parent settings (`lib/screens/parent_settings_screen.dart`) are grouped by `_GroupHeader` captions — tasks and goals, points, day and screens, sync, app — each with a `Key('settings-group-…')`. Keep new tiles inside the matching block and keep the tile keys; tests scroll to them by key.
 
 Interactive widgets used in tests need stable `Key`s (see existing `Key('settings-…')`, `Key('game-$id')`). Home widget tests set a tall `tester.view.physicalSize`.

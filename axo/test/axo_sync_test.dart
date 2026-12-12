@@ -25,6 +25,7 @@ HabitStore buildStore({
   AxoApi Function(Uri server)? apiFactory,
   List<HabitTask> tasks = const [],
   int points = 0,
+  DateTime Function()? now,
 }) {
   return HabitStore(
     pointsRepo: InMemoryPointsRepository(points),
@@ -39,7 +40,7 @@ HabitStore buildStore({
     syncRepo: syncRepo,
     apiFactory: apiFactory,
     celebrateFor: Duration.zero,
-    now: () => _now,
+    now: now ?? () => _now,
   );
 }
 
@@ -551,6 +552,103 @@ void main() {
       store.dismissConnect();
 
       expect(store.pendingConnect, isNull);
+    });
+  });
+
+  group('immediate uploads', () {
+    late FakeBackend backend;
+    late HabitStore store;
+    late DateTime clock;
+
+    Future<void> link() async {
+      clock = _now;
+      backend = FakeBackend();
+      store = buildStore(
+        syncRepo: InMemoryAxoSyncRepository(),
+        apiFactory: backend.api,
+        now: () => clock,
+      );
+      await store.load();
+      final ok = await store.connectDevice(
+        AxoLinkRequest.tryParse('ABCD1234')!,
+      );
+      expect(ok, isTrue);
+      backend.uploads.clear();
+    }
+
+    Map<String, dynamic> lastData() =>
+        backend.uploads.last['data'] as Map<String, dynamic>;
+
+    test('sends a finished game round right away', () async {
+      await link();
+      await store.tryAwardGamePlay('memory');
+      await _pastDebounce();
+
+      expect(backend.uploads, hasLength(1));
+      final rounds = (lastData()['gamePlays'] as Map<String, dynamic>)['rounds'];
+      expect((rounds as List).single, containsPair('gameId', 'memory'));
+    });
+
+    test('sends a good thing right away', () async {
+      await link();
+      await store.saveDayHighlight(_today, 'Прибрала кімнату');
+      await _pastDebounce();
+
+      expect(backend.uploads, hasLength(1));
+      final highlights =
+          (lastData()['history'] as Map<String, dynamic>)['highlights']
+              as Map<String, dynamic>;
+      expect(highlights[_today], 'Прибрала кімнату');
+    });
+
+    test('sends the timer when it starts and when it completes', () async {
+      await link();
+      await store.startTimer(
+        duration: const Duration(minutes: 5),
+        reason: 'Читання',
+      );
+      await _pastDebounce();
+      expect(backend.uploads, hasLength(1));
+      var timer = lastData()['timer'] as Map<String, dynamic>;
+      expect((timer['active'] as Map)['status'], 'running');
+
+      backend.uploads.clear();
+      clock = _now.add(const Duration(minutes: 6));
+      await store.completeTimer();
+      await _pastDebounce();
+
+      expect(backend.uploads, hasLength(1));
+      timer = lastData()['timer'] as Map<String, dynamic>;
+      final history = (timer['history'] as List).single as Map<String, dynamic>;
+      expect(history['status'], 'completed');
+      expect(history['reason'], 'Читання');
+      expect(history['elapsedMillis'], 5 * 60 * 1000);
+    });
+
+    test('sends an abandoned timer right away', () async {
+      await link();
+      await store.startTimer(duration: const Duration(minutes: 5));
+      await _pastDebounce();
+      backend.uploads.clear();
+      clock = _now.add(const Duration(minutes: 2));
+      await store.abandonTimer();
+      await _pastDebounce();
+
+      expect(backend.uploads, hasLength(1));
+      final timer = lastData()['timer'] as Map<String, dynamic>;
+      final history = (timer['history'] as List).single as Map<String, dynamic>;
+      expect(history['status'], 'abandoned');
+    });
+
+    test('does not upload the same state twice', () async {
+      await link();
+      await store.tryAwardGamePlay('memory');
+      await _pastDebounce();
+      expect(backend.uploads, hasLength(1));
+
+      await store.saveDayHighlight(_today, '');
+      await _pastDebounce();
+      expect(backend.uploads, hasLength(1), reason: 'unchanged export');
     });
   });
 }

@@ -605,6 +605,7 @@ class HabitStore extends ChangeNotifier {
     await reminders.requestPermission();
     await _syncTimerReminder();
     notifyListeners();
+    _scheduleUpload();
   }
 
   Future<void> pauseTimer() async {
@@ -618,6 +619,7 @@ class HabitStore extends ChangeNotifier {
     await _persistTimer();
     await _syncTimerReminder();
     notifyListeners();
+    _scheduleUpload();
   }
 
   Future<void> resumeTimer() async {
@@ -634,6 +636,7 @@ class HabitStore extends ChangeNotifier {
     await _persistTimer();
     await _syncTimerReminder();
     notifyListeners();
+    _scheduleUpload();
   }
 
   Future<void> abandonTimer() async {
@@ -650,6 +653,7 @@ class HabitStore extends ChangeNotifier {
     await _persistTimer();
     await _syncTimerReminder();
     notifyListeners();
+    _scheduleUpload();
   }
 
   Future<void> completeTimer() async {
@@ -669,6 +673,7 @@ class HabitStore extends ChangeNotifier {
     await _recordTimerMinutes(active.targetMillis ~/ 60000);
     await _recordAxo(AxoAction.timer, minutes: active.targetMillis ~/ 60000);
     notifyListeners();
+    _scheduleUpload();
   }
 
   void _archive(TimerSession session) {
@@ -1019,6 +1024,7 @@ class HabitStore extends ChangeNotifier {
       await _awardPoints(amount: award, taskId: 'game:$gameId');
       await _recordAxo(AxoAction.game);
       notifyListeners();
+      _scheduleUpload();
       return award;
     }
     if (windowLeft <= 0) return 0;
@@ -1034,6 +1040,7 @@ class HabitStore extends ChangeNotifier {
       await _recordAxo(AxoAction.game);
     }
     notifyListeners();
+    _scheduleUpload();
     return scoredAward;
   }
 
@@ -1386,6 +1393,7 @@ class HabitStore extends ChangeNotifier {
       await _recordAxo(AxoAction.highlight);
     }
     notifyListeners();
+    _scheduleUpload();
   }
 
   Future<void> setDayLocked(String day, bool locked) async {
