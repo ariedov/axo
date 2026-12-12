@@ -6862,6 +6862,71 @@ void main() {
     expect(find.byKey(const Key('sync-send')), findsOneWidget);
   });
 
+  testWidgets('parent settings are grouped into labelled sections', (
+    tester,
+  ) async {
+    final store = testStore();
+    await store.load();
+    tester.view.physicalSize = const Size(800, 2600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await pumpParentSettings(tester, store);
+
+    for (final name in [
+      'settings-group-tasks',
+      'settings-group-points',
+      'settings-group-routine',
+      'settings-group-sync',
+      'settings-group-app',
+    ]) {
+      expect(find.byKey(Key(name)), findsOneWidget, reason: name);
+    }
+    expect(find.text(S.settingsGroupTasks.toUpperCase()), findsOneWidget);
+    expect(find.text(S.settingsGroupPoints.toUpperCase()), findsOneWidget);
+
+    double top(Finder finder) => tester.getTopLeft(finder).dy;
+
+    // Every tile sits inside its own block, not above the next header.
+    const groups = {
+      'settings-group-tasks': ['settings-daily-tasks', 'settings-goals'],
+      'settings-group-points': [
+        'settings-bonus-points',
+        'completion-bonus-settings',
+        'penalty-settings',
+      ],
+      'settings-group-routine': [
+        'settings-reminders',
+        'day-highlight-settings',
+        'settings-timer',
+        'game-limit-settings',
+      ],
+      'settings-group-sync': ['settings-parent-link', 'settings-backup'],
+      'settings-group-app': ['settings-language', 'settings-password'],
+    };
+    const order = [
+      'settings-group-tasks',
+      'settings-group-points',
+      'settings-group-routine',
+      'settings-group-sync',
+      'settings-group-app',
+    ];
+    for (var i = 0; i < order.length; i++) {
+      final header = find.byKey(Key(order[i]));
+      for (final tile in groups[order[i]]!) {
+        final tileTop = top(find.byKey(Key(tile)));
+        expect(tileTop, greaterThan(top(header)), reason: tile);
+        if (i + 1 < order.length) {
+          expect(
+            tileTop,
+            lessThan(top(find.byKey(Key(order[i + 1])))),
+            reason: '$tile belongs above ${order[i + 1]}',
+          );
+        }
+      }
+    }
+  });
+
   testWidgets('task tile is one compact line and grows for a long title', (
     tester,
   ) async {

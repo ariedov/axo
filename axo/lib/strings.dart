@@ -146,6 +146,13 @@ class S {
     'Введи пароль, щоб відкрити налаштування',
     'Enter the password to open settings',
   );
+  static String get settingsGroupTasks =>
+      _t('Завдання і цілі', 'Tasks and goals');
+  static String get settingsGroupPoints => _t('Бали', 'Points');
+  static String get settingsGroupRoutine =>
+      _t('День і екрани', 'Day and screens');
+  static String get settingsGroupSync => _t('Синхронізація', 'Sync');
+  static String get settingsGroupApp => _t('Застосунок', 'App');
   static String get onboardingHello => _t('Привіт! Я Аксо.', 'Hi! I\'m Axo.');
   static String get onboardingParentsBody => _t(
     'Цей розділ — для мами і тата. Тут ви налаштуєте додаток, перш ніж віддати телефон дитині.',

@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../config.dart';
 import '../state/habit_scope.dart';
 import '../strings.dart';
+import '../theme.dart';
 import '../widgets/backup_settings_sheet.dart';
 import '../widgets/bonus_points_section.dart';
 import '../widgets/completion_bonus_settings_section.dart';
@@ -76,13 +77,12 @@ class ParentSettingsScreen extends StatelessWidget {
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 440),
           child: ListView(
-            padding: const EdgeInsets.fromLTRB(24, 16, 24, 32),
+            padding: const EdgeInsets.fromLTRB(24, 8, 24, 32),
             children: [
-              SettingsTile(
-                key: const Key('settings-language'),
-                title: S.languageTitle,
-                subtitle: store.language.nativeName,
-                onTap: () => showLanguageSettingsSheet(context),
+              _GroupHeader(
+                S.settingsGroupTasks,
+                headerKey: Key('settings-group-tasks'),
+                first: true,
               ),
               SettingsTile(
                 key: const Key('settings-daily-tasks'),
@@ -102,6 +102,10 @@ class ParentSettingsScreen extends StatelessWidget {
                 subtitle: S.goalsHint,
                 onTap: () => showGoalsSettingsSheet(context),
               ),
+              _GroupHeader(
+                S.settingsGroupPoints,
+                headerKey: Key('settings-group-points'),
+              ),
               SettingsTile(
                 key: const Key('settings-bonus-points'),
                 title: S.bonusPoints,
@@ -120,33 +124,15 @@ class ParentSettingsScreen extends StatelessWidget {
                 onTap: () => showCompletionBonusSettingsSheet(context),
               ),
               SettingsTile(
-                key: const Key('day-highlight-settings'),
-                title: S.dayHighlightHeading,
-                subtitle: store.dayHighlightEnabled
-                    ? S.dayHighlightEnabled
-                    : S.off,
-                onTap: () => showDayHighlightSettingsSheet(context),
+                key: const Key('penalty-settings'),
+                title: S.penaltySettings,
+                subtitle:
+                    '${S.pointsWord(store.penaltyPoints)} · ${S.strikesProgress(store.strikes, AppConfig.strikesToPenalty)}',
+                onTap: () => showPenaltySettingsSheet(context),
               ),
-              SettingsTile(
-                key: const Key('game-limit-settings'),
-                title: S.gameLimitSettings,
-                subtitle: store.gameLimitEnabled
-                    ? S.gameLimitSummary(
-                        store.rewardedPlays,
-                        store.playLimitMinutes,
-                      )
-                    : S.off,
-                onTap: () => showGameLimitSettingsSheet(context),
-              ),
-              SettingsTile(
-                key: const Key('settings-timer'),
-                title: S.timer,
-                subtitle: store.timerEnabled
-                    ? (store.timerHistory.isEmpty
-                          ? S.timerNoHistory
-                          : S.recordsWord(store.timerHistory.length))
-                    : S.off,
-                onTap: () => showTimerHistorySheet(context),
+              _GroupHeader(
+                S.settingsGroupRoutine,
+                headerKey: Key('settings-group-routine'),
               ),
               SettingsTile(
                 key: const Key('settings-reminders'),
@@ -160,11 +146,37 @@ class ParentSettingsScreen extends StatelessWidget {
                 onTap: () => showReminderSettingsSheet(context),
               ),
               SettingsTile(
-                key: const Key('penalty-settings'),
-                title: S.penaltySettings,
-                subtitle:
-                    '${S.pointsWord(store.penaltyPoints)} · ${S.strikesProgress(store.strikes, AppConfig.strikesToPenalty)}',
-                onTap: () => showPenaltySettingsSheet(context),
+                key: const Key('day-highlight-settings'),
+                title: S.dayHighlightHeading,
+                subtitle: store.dayHighlightEnabled
+                    ? S.dayHighlightEnabled
+                    : S.off,
+                onTap: () => showDayHighlightSettingsSheet(context),
+              ),
+              SettingsTile(
+                key: const Key('settings-timer'),
+                title: S.timer,
+                subtitle: store.timerEnabled
+                    ? (store.timerHistory.isEmpty
+                          ? S.timerNoHistory
+                          : S.recordsWord(store.timerHistory.length))
+                    : S.off,
+                onTap: () => showTimerHistorySheet(context),
+              ),
+              SettingsTile(
+                key: const Key('game-limit-settings'),
+                title: S.gameLimitSettings,
+                subtitle: store.gameLimitEnabled
+                    ? S.gameLimitSummary(
+                        store.rewardedPlays,
+                        store.playLimitMinutes,
+                      )
+                    : S.off,
+                onTap: () => showGameLimitSettingsSheet(context),
+              ),
+              _GroupHeader(
+                S.settingsGroupSync,
+                headerKey: Key('settings-group-sync'),
               ),
               SettingsTile(
                 key: const Key('settings-parent-link'),
@@ -180,12 +192,23 @@ class ParentSettingsScreen extends StatelessWidget {
                 subtitle: S.backupSubtitle,
                 onTap: () => showBackupSettingsSheet(context),
               ),
+              _GroupHeader(
+                S.settingsGroupApp,
+                headerKey: Key('settings-group-app'),
+              ),
+              SettingsTile(
+                key: const Key('settings-language'),
+                title: S.languageTitle,
+                subtitle: store.language.nativeName,
+                onTap: () => showLanguageSettingsSheet(context),
+              ),
               SettingsTile(
                 key: const Key('settings-password'),
                 title: S.parentPassword,
                 subtitle: store.hasParentPassword ? S.changePassword : S.off,
                 onTap: () => showPasswordSettingsSheet(context),
               ),
+              const SizedBox(height: 6),
               TextButton(
                 onPressed: () => _privacy(context),
                 child: Text(S.privacy),
@@ -197,6 +220,32 @@ class ParentSettingsScreen extends StatelessWidget {
               ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Small muted caption that opens a block of related settings.
+class _GroupHeader extends StatelessWidget {
+  const _GroupHeader(this.title, {required this.headerKey, this.first = false});
+
+  final String title;
+  final Key headerKey;
+  final bool first;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      key: headerKey,
+      padding: EdgeInsets.fromLTRB(6, first ? 4 : 18, 6, 8),
+      child: Text(
+        title.toUpperCase(),
+        style: const TextStyle(
+          color: AppColors.muted,
+          fontWeight: FontWeight.w900,
+          fontSize: 12,
+          letterSpacing: 0.9,
         ),
       ),
     );
