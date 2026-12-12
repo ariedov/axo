@@ -34,7 +34,7 @@ import 'screens/onboarding_screen.dart';
 import 'state/habit_scope.dart';
 import 'state/habit_store.dart';
 import 'theme.dart';
-import 'widgets/parent_link_section.dart';
+import 'widgets/link_sync_text.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();

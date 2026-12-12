@@ -583,10 +583,42 @@ class S {
   );
   static String get linkConnectConfirm => _t('Підключити', 'Link');
   static String get linkConnectLater => _t('Не зараз', 'Not now');
+
+  /// Parent-link QR scanner.
+  static String get linkScanTitle => _t('Сканування QR-коду', 'Scan QR code');
+  static String get linkScan => _t('Сканувати QR-код', 'Scan QR code');
+  static String get linkScanHint => _t(
+    'Наведіть камеру на QR-код із батьківського додатка.',
+    'Point the camera at the QR code in the parent app.',
+  );
+  static String get linkScanTypeInstead => _t(
+    'Немає камери або код не читається? Введіть код вручну.',
+    'No camera, or the code will not scan? Type the code by hand.',
+  );
+  static String get linkScanCameraBlocked => _t(
+    'Камера недоступна. Дозвольте доступ до камери в налаштуваннях телефона.',
+    'The camera is unavailable. Allow camera access in the phone settings.',
+  );
+  static String get linkScanWrongCode => _t(
+    'Це не QR-код Аксо. Покажіть код із батьківського додатка.',
+    'That is not an Axo QR code. Show the code from the parent app.',
+  );
+  static String get linkScanConfirmTitle =>
+      _t('Підключити цей телефон?', 'Link this phone?');
+  static String linkScanConfirmBody(String code, String host) => _t(
+    'Зчитано код $code із сервера $host. Телефон з’явиться у батьківському додатку, і завдання, бали та історія надсилатимуться на цей сервер.',
+    'Read code $code from $host. This phone will appear in the parent app, and tasks, points and history will be sent to that server.',
+  );
+  static String get linkScanAgain => _t('Сканувати ще раз', 'Scan again');
+  static String linkScanDoneBody(String device, String host) => _t(
+    'Телефон «$device» зареєстровано на сервері $host. Батьки бачать його у списку пристроїв.',
+    'Phone “$device” is registered on $host. Parents can see it in their device list.',
+  );
+  static String get linkScanDone => _t('Готово', 'Done');
   static String get privacy => _t('Приватність', 'Privacy');
   static String get privacyBody => _t(
-    'Аксо працює на цьому телефоні: завдання, бали, цілі, батьківський пароль і нагадування зберігаються локально. Реклами немає, рекламний ідентифікатор не використовується, ми нічого не збираємо. Якщо ви підключите телефон до батьківського додатка, копія даних надсилатиметься лише на ваш власний сервер, і лише доки телефон підключений. Пароль до файлу не потрапляє.',
-    'Axo works on this phone: tasks, points, goals, the parent password, and reminders are stored locally. There are no ads, no advertising identifier, and we collect nothing. If you link this phone to the parent app, a copy of the data goes only to your own server, and only while it stays linked. The parent password is never included.',
+    'Аксо працює на цьому телефоні: завдання, бали, цілі, батьківський пароль і нагадування зберігаються локально. Реклами немає, рекламний ідентифікатор не використовується, ми нічого не збираємо. Якщо ви підключите телефон до батьківського додатка, копія даних надсилатиметься лише на ваш власний сервер, і лише доки телефон підключений. Пароль до файлу не потрапляє. Камера потрібна лише для сканування QR-коду під час підключення до батьківського додатка.',
+    'Axo works on this phone: tasks, points, goals, the parent password, and reminders are stored locally. There are no ads, no advertising identifier, and we collect nothing. If you link this phone to the parent app, a copy of the data goes only to your own server, and only while it stays linked. The parent password is never included. The camera is used only to scan the QR code when linking to the parent app.',
   );
   static String get resetToday => _t('Скинути сьогодні', 'Reset today');
   static String get resetTodayTitle =>

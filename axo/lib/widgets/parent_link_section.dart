@@ -1,11 +1,12 @@
 import 'package:flutter/material.dart';
 
 import '../data/axo_link_request.dart';
-import '../data/axo_sync_repository.dart';
+import '../screens/link_scan_screen.dart';
 import '../state/habit_scope.dart';
 import '../state/habit_store.dart';
 import '../strings.dart';
 import '../theme.dart';
+import 'link_sync_text.dart';
 import 'settings_sheet.dart';
 
 Future<void> showParentLinkSheet(BuildContext context) {
@@ -14,19 +15,6 @@ Future<void> showParentLinkSheet(BuildContext context) {
     context: context,
     builder: (context) => ParentLinkSection(messenger: messenger),
   );
-}
-
-String syncFailureText(AxoSyncFailure? failure) {
-  return switch (failure) {
-    null => '',
-    AxoSyncFailure.notLinked => S.linkNotConnected,
-    AxoSyncFailure.noServer => S.linkNeedServer,
-    AxoSyncFailure.network => S.linkNoNetwork,
-    AxoSyncFailure.unauthorized => S.linkUnauthorized,
-    AxoSyncFailure.codeNotFound => S.linkBadCode,
-    AxoSyncFailure.server || AxoSyncFailure.badResponse => S.linkServerError,
-    AxoSyncFailure.storage => S.linkStorageFailed,
-  };
 }
 
 class ParentLinkSection extends StatefulWidget {
@@ -74,6 +62,20 @@ class _ParentLinkSectionState extends State<ParentLinkSection> {
         ),
       );
     }
+  }
+
+  /// Opens the in-app QR scanner so linking does not depend on the deep link
+  /// surviving the trip through the browser.
+  Future<void> _scan(HabitStore store) async {
+    final linked = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        builder: (context) => const LinkScanScreen(),
+        fullscreenDialog: true,
+      ),
+    );
+    if (!mounted || linked != true) return;
+    widget.messenger.hideCurrentSnackBar();
+    widget.messenger.showSnackBar(SnackBar(content: Text(S.linkConnected)));
   }
 
   Future<void> _sync(HabitStore store) async {
@@ -158,6 +160,13 @@ class _ParentLinkSectionState extends State<ParentLinkSection> {
         key: const Key('sync-connect'),
         onPressed: store.syncing ? null : () => _connect(store),
         child: Text(store.syncing ? S.linkConnecting : S.linkConnect),
+      ),
+      const SizedBox(height: 8),
+      OutlinedButton.icon(
+        key: const Key('sync-scan'),
+        onPressed: store.syncing ? null : () => _scan(store),
+        icon: const Icon(Icons.qr_code_scanner_rounded),
+        label: Text(S.linkScan),
       ),
     ];
   }

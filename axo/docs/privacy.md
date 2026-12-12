@@ -12,6 +12,10 @@
 
 Батьки можуть підключити телефон дитини до власного батьківського додатка Аксо. Тоді копія тих самих даних (без батьківського пароля) надсилається на сервер, який батьки вказали самі, щоб вони могли бачити завдання та підтверджувати їх зі свого телефона. Дані надсилаються лише поки телефон підключений; після від’єднання синхронізація припиняється. Ми не маємо доступу до цього сервера.
 
+## Камера
+
+Камера відкривається лише на екрані сканування QR-коду, щоб підключити телефон до батьківського додатка. Кадри не зберігаються і нікуди не надсилаються: зчитується тільки код і адреса сервера, закодовані в QR-коді.
+
 ## Чого немає
 
 - немає облікового запису в додатку для дитини;
@@ -50,6 +54,10 @@ Axo works on your device. Tasks, points, goals, day history, game progress, the 
 ## Parent app (optional)
 
 Parents can link the child's phone to their own Axo parent app. A copy of the same data (never the parent password) is then sent to a server the parents run themselves, so they can see tasks and approve them from their phone. Data is sent only while the phone stays linked; unlinking stops the sync. We have no access to that server.
+
+## Camera
+
+The camera opens only on the QR scanner screen, to link the phone to the parent app. Frames are not stored or sent anywhere: only the code and the server address encoded in the QR code are read.
 
 ## What we do not do
 
