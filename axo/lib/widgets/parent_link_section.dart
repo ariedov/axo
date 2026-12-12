@@ -74,19 +74,14 @@ class _ParentLinkSectionState extends State<ParentLinkSection> {
     widget.messenger.showSnackBar(SnackBar(content: Text(S.linkConnected)));
   }
 
+  /// A sync that does not work out stays quiet: the child asked for a refresh,
+  /// not for an error. [HabitStore.syncFailure] stays set for the status line,
+  /// which only pairing reads.
   Future<void> _sync(HabitStore store) async {
     final ok = await store.syncNow();
-    if (!mounted) return;
+    if (!mounted || !ok) return;
     widget.messenger.hideCurrentSnackBar();
-    widget.messenger.showSnackBar(
-      SnackBar(
-        content: Text(
-          ok
-              ? S.linkSentNow
-              : '${S.linkSyncFailed}: ${syncFailureText(store.syncFailure)}',
-        ),
-      ),
-    );
+    widget.messenger.showSnackBar(SnackBar(content: Text(S.linkSentNow)));
   }
 
   Future<void> _unlink(HabitStore store) async {

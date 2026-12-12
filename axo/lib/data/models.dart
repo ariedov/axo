@@ -1,6 +1,22 @@
 import 'today.dart';
 
-enum TaskStatus { pending, submitted, verified }
+/// How far a task has got. The order is the merge order: when a refresh and
+/// the phone disagree, sync keeps the higher state, so a task is never lowered
+/// by a merge (see [HabitStore]).
+enum TaskStatus {
+  pending,
+  submitted,
+  verified;
+
+  /// Reads a status a parent sent. Their vocabulary is none/completed/verified,
+  /// which is the same ladder as pending/submitted/verified here.
+  static TaskStatus? fromWire(String value) => switch (value) {
+    'pending' || 'none' => TaskStatus.pending,
+    'submitted' || 'completed' => TaskStatus.submitted,
+    'verified' => TaskStatus.verified,
+    _ => null,
+  };
+}
 
 class HabitTask {
   const HabitTask({

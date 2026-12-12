@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:app/config.dart';
@@ -59,6 +60,10 @@ class FakeBackend {
   int changesStatus;
   int uploadStatus;
   Map<String, dynamic>? changes;
+
+  /// Holds the `/changes` answer until completed, so a test can look at the
+  /// app while a pull-merge is still running.
+  Completer<void>? holdChanges;
   final claims = <Map<String, dynamic>>[];
   final uploads = <Map<String, dynamic>>[];
   final changeSince = <String?>[];
@@ -89,6 +94,7 @@ class FakeBackend {
         );
       case '/api/axo/changes':
         changeSince.add(request.url.queryParameters['since']);
+        await holdChanges?.future;
         if (request.headers['Authorization'] != 'Bearer axo_test' ||
             changesStatus != 200) {
           return http.Response(
@@ -610,7 +616,8 @@ void main() {
       await _pastDebounce();
 
       expect(backend.uploads, hasLength(1));
-      final rounds = (lastData()['gamePlays'] as Map<String, dynamic>)['rounds'];
+      final rounds =
+          (lastData()['gamePlays'] as Map<String, dynamic>)['rounds'];
       expect((rounds as List).single, containsPair('gameId', 'memory'));
     });
 
@@ -817,27 +824,33 @@ void main() {
       },
     );
 
-    test('a fully verified earlier day awards its bonus and asks for a dialog', () async {
-      final backend = backendWith([
-        {'taskId': 'mon-1', 'day': yesterday, 'status': 'verified'},
-        {'taskId': 'mon-2', 'day': yesterday, 'status': 'verified'},
-      ]);
-      final store = buildStoreWithPastDay(backend);
-      await store.load();
+    test(
+      'a fully verified earlier day awards its bonus and asks for a dialog',
+      () async {
+        final backend = backendWith([
+          {'taskId': 'mon-1', 'day': yesterday, 'status': 'verified'},
+          {'taskId': 'mon-2', 'day': yesterday, 'status': 'verified'},
+        ]);
+        final store = buildStoreWithPastDay(backend);
+        await store.load();
 
-      await store.syncNow();
+        await store.syncNow();
 
-      expect(store.tasksOn(yesterday).every((task) => task.isVerified), isTrue);
-      final bonus = store.pendingDayBonuses.single;
-      expect(bonus.day, yesterday);
-      // Base bonus plus the one-day streak the verified day itself starts.
-      expect(
-        bonus.points,
-        AppConfig.defaultCompletionBonusPoints + AppConfig.streakBonusPerDay,
-      );
-      expect(bonus.streakPoints, AppConfig.streakBonusPerDay);
-      expect(store.totalPoints, 5 + bonus.points);
-    });
+        expect(
+          store.tasksOn(yesterday).every((task) => task.isVerified),
+          isTrue,
+        );
+        final bonus = store.pendingDayBonuses.single;
+        expect(bonus.day, yesterday);
+        // Base bonus plus the one-day streak the verified day itself starts.
+        expect(
+          bonus.points,
+          AppConfig.defaultCompletionBonusPoints + AppConfig.streakBonusPerDay,
+        );
+        expect(bonus.streakPoints, AppConfig.streakBonusPerDay);
+        expect(store.totalPoints, 5 + bonus.points);
+      },
+    );
 
     test('queues one dialog per day, oldest first', () async {
       const earlier = '2026-12-10';
@@ -888,10 +901,10 @@ void main() {
 
       await store.syncNow();
 
-      expect(
-        store.pendingDayBonuses.map((bonus) => bonus.day),
-        [earlier, yesterday],
-      );
+      expect(store.pendingDayBonuses.map((bonus) => bonus.day), [
+        earlier,
+        yesterday,
+      ]);
     });
 
     test('a day with one task still waiting gets no dialog', () async {
@@ -939,6 +952,119 @@ void main() {
 
       expect(store.pendingDayBonuses, isEmpty);
       expect(store.totalPoints, points);
+    });
+  });
+
+  group('sync merge keeps the highest state', () {
+    FakeBackend statusBackend(List<Map<String, dynamic>> statuses) =>
+        FakeBackend(
+          changes: {
+            'serverTime': '2026-12-12T08:30:00Z',
+            'tasks': <Object>[],
+            'taskStatuses': statuses,
+          },
+        );
+
+    test(
+      'a parent sending a task back does not lower a completed task',
+      () async {
+        final backend = statusBackend([
+          {'taskId': 't1', 'day': _today, 'status': 'pending'},
+        ]);
+        final store = buildStore(
+          syncRepo: _linkedRepo(),
+          apiFactory: backend.api,
+          tasks: const [
+            HabitTask(
+              id: 't1',
+              title: 'Прибрати',
+              points: 3,
+              icon: 'star',
+              status: TaskStatus.submitted,
+            ),
+          ],
+        );
+        await store.load();
+        final points = store.totalPoints;
+
+        final ok = await store.syncNow();
+
+        expect(ok, isTrue);
+        expect(store.tasks.single.status, TaskStatus.submitted);
+        expect(store.totalPoints, points);
+        expect(store.lastAppliedStatuses, 0);
+        store.dispose();
+      },
+    );
+
+    test('a stale completion does not undo a verification', () async {
+      final backend = statusBackend([
+        {'taskId': 't1', 'day': _today, 'status': 'submitted'},
+      ]);
+      final store = buildStore(
+        syncRepo: _linkedRepo(),
+        apiFactory: backend.api,
+        points: 7,
+        tasks: const [
+          HabitTask(
+            id: 't1',
+            title: 'Прибрати',
+            points: 7,
+            icon: 'star',
+            status: TaskStatus.verified,
+          ),
+        ],
+      );
+      await store.load();
+
+      await store.syncNow();
+
+      expect(store.tasks.single.status, TaskStatus.verified);
+      expect(store.totalPoints, 7);
+      expect(store.lastAppliedStatuses, 0);
+      store.dispose();
+    });
+
+    test('a parent completing a task raises it, in their own words', () async {
+      final backend = statusBackend([
+        {'taskId': 't1', 'day': _today, 'status': 'completed'},
+      ]);
+      final store = buildStore(
+        syncRepo: _linkedRepo(),
+        apiFactory: backend.api,
+        tasks: const [
+          HabitTask(id: 't1', title: 'Прибрати', points: 3, icon: 'star'),
+        ],
+      );
+      await store.load();
+
+      await store.syncNow();
+
+      expect(store.tasks.single.status, TaskStatus.submitted);
+      expect(store.totalPoints, 0, reason: 'points wait for a verification');
+      expect(store.lastAppliedStatuses, 1);
+      store.dispose();
+    });
+
+    test('pulling covers the app for the merge and lifts afterwards', () async {
+      final backend = FakeBackend()..holdChanges = Completer<void>();
+      final store = buildStore(
+        syncRepo: _linkedRepo(),
+        apiFactory: backend.api,
+      );
+      await store.load();
+      expect(store.pulling, isFalse);
+
+      final sync = store.syncNow();
+      await Future<void>.delayed(Duration.zero);
+      expect(store.pulling, isTrue);
+      expect(store.syncing, isTrue);
+
+      backend.holdChanges!.complete();
+      expect(await sync, isTrue);
+      expect(store.pulling, isFalse);
+      expect(store.syncing, isFalse);
+      store.dispose();
     });
   });
 }
