@@ -195,17 +195,23 @@ class AxoApi {
   final http.Client _client;
   final bool _ownsClient;
 
+  /// Claims [code]. [deviceId] is this phone's record from before a parent
+  /// unlinked it: the server then reuses that record instead of starting a
+  /// second, empty child. A device that is still linked is never reused, so
+  /// sending the stored id unconditionally is safe.
   Future<AxoLinkedDevice> claim({
     required String code,
     String? name,
     String? platform,
     String? appVersion,
+    String? deviceId,
   }) async {
     final json = await _post('/api/axo/link/claim', {
       'code': code,
       if (name != null && name.isNotEmpty) 'name': name,
       if (platform != null && platform.isNotEmpty) 'platform': platform,
       if (appVersion != null && appVersion.isNotEmpty) 'appVersion': appVersion,
+      if (deviceId != null && deviceId.isNotEmpty) 'device': deviceId,
     });
     try {
       return AxoLinkedDevice.fromJson(json);
@@ -274,11 +280,9 @@ class AxoApi {
     required List<String> ids,
   }) async {
     if (ids.isEmpty) return 0;
-    final json = await _post(
-      '/api/axo/strikes/applied',
-      {'ids': ids},
-      token: token,
-    );
+    final json = await _post('/api/axo/strikes/applied', {
+      'ids': ids,
+    }, token: token);
     return (json['applied'] as num?)?.toInt() ?? 0;
   }
 

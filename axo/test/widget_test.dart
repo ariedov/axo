@@ -1012,66 +1012,76 @@ void main() {
     );
   });
 
-  test('import restores family data but keeps tasks the phone already has',
-      () async {
-    final source = testStore(
-      points: 40,
-      password: 'secret-pass',
-      tasks: const [
-        HabitTask(id: 'bed', title: 'Застелити ліжко', points: 10, icon: 'bed'),
-      ],
-      goals: const [
-        RewardGoal(
-          id: 'ice',
-          title: 'Морозиво',
-          cost: 50,
-          icon: 'gift',
-          completedOn: '2026-08-29T10:00:00.000',
-        ),
-      ],
-    );
-    await source.load();
-    await source.tryAwardGamePlay(AppConfig.timesTablesGame, points: 3);
-    final snapshot = source.exportBackup();
+  test(
+    'import restores family data but keeps tasks the phone already has',
+    () async {
+      final source = testStore(
+        points: 40,
+        password: 'secret-pass',
+        tasks: const [
+          HabitTask(
+            id: 'bed',
+            title: 'Застелити ліжко',
+            points: 10,
+            icon: 'bed',
+          ),
+        ],
+        goals: const [
+          RewardGoal(
+            id: 'ice',
+            title: 'Морозиво',
+            cost: 50,
+            icon: 'gift',
+            completedOn: '2026-08-29T10:00:00.000',
+          ),
+        ],
+      );
+      await source.load();
+      await source.tryAwardGamePlay(AppConfig.timesTablesGame, points: 3);
+      final snapshot = source.exportBackup();
 
-    final target = testStore(
-      points: 99,
-      password: 'keep-me',
-      tasks: const [
-        HabitTask(id: 'other', title: 'Інше', points: 5, icon: 'star'),
-      ],
-      goals: const [
-        RewardGoal(id: 'park', title: 'Парк', cost: 100, icon: 'walk'),
-      ],
-    );
-    await target.load();
-    await target.importBackup(snapshot);
+      final target = testStore(
+        points: 99,
+        password: 'keep-me',
+        tasks: const [
+          HabitTask(id: 'other', title: 'Інше', points: 5, icon: 'star'),
+        ],
+        goals: const [
+          RewardGoal(id: 'park', title: 'Парк', cost: 100, icon: 'walk'),
+        ],
+      );
+      await target.load();
+      await target.importBackup(snapshot);
 
-    expect(target.parentPassword, 'keep-me');
-    expect(target.totalPoints, 43);
-    // Import adds the file's tasks to the day instead of replacing it, so the
-    // task the phone already had is still there, in front.
-    expect(target.tasks.map((task) => task.id), ['other', 'bed']);
-    expect(target.goals.single.id, 'ice');
-    expect(target.goals.single.isCompleted, isTrue);
-    expect(target.playsUsed(AppConfig.timesTablesGame), 1);
-    expect(target.onboardingComplete, isTrue);
-    expect(target.strikes, 0);
-    expect(target.penaltyPoints, AppConfig.defaultPenaltyPoints);
-    expect(target.gameLimitEnabled, AppConfig.defaultGameLimitEnabled);
-    expect(target.rewardedPlays, AppConfig.rewardedPlays);
-    expect(target.playLimitMinutes, AppConfig.playLimitMinutes);
-    expect(
-      target.completionBonusEnabled,
-      AppConfig.defaultCompletionBonusEnabled,
-    );
-    expect(
-      target.completionBonusPoints,
-      AppConfig.defaultCompletionBonusPoints,
-    );
-    expect(target.streakBonusEnabled, AppConfig.defaultStreakBonusEnabled);
-    expect(target.streakBonusMaxPoints, AppConfig.defaultStreakBonusMaxPoints);
-  });
+      expect(target.parentPassword, 'keep-me');
+      expect(target.totalPoints, 43);
+      // Import adds the file's tasks to the day instead of replacing it, so the
+      // task the phone already had is still there, in front.
+      expect(target.tasks.map((task) => task.id), ['other', 'bed']);
+      expect(target.goals.single.id, 'ice');
+      expect(target.goals.single.isCompleted, isTrue);
+      expect(target.playsUsed(AppConfig.timesTablesGame), 1);
+      expect(target.onboardingComplete, isTrue);
+      expect(target.strikes, 0);
+      expect(target.penaltyPoints, AppConfig.defaultPenaltyPoints);
+      expect(target.gameLimitEnabled, AppConfig.defaultGameLimitEnabled);
+      expect(target.rewardedPlays, AppConfig.rewardedPlays);
+      expect(target.playLimitMinutes, AppConfig.playLimitMinutes);
+      expect(
+        target.completionBonusEnabled,
+        AppConfig.defaultCompletionBonusEnabled,
+      );
+      expect(
+        target.completionBonusPoints,
+        AppConfig.defaultCompletionBonusPoints,
+      );
+      expect(target.streakBonusEnabled, AppConfig.defaultStreakBonusEnabled);
+      expect(
+        target.streakBonusMaxPoints,
+        AppConfig.defaultStreakBonusMaxPoints,
+      );
+    },
+  );
 
   test(
     'backup keeps optional flags and imports old files without them',
@@ -7090,5 +7100,44 @@ void main() {
     expect(find.byKey(const Key('sync-send')), findsOneWidget);
     expect(find.byKey(const Key('sync-unlink')), findsOneWidget);
     expect(find.byKey(const Key('sync-code-field')), findsNothing);
+  });
+
+  testWidgets('a phone a parent unlinked asks for a new code again', (
+    tester,
+  ) async {
+    final client = MockClient((request) async {
+      const json = {'content-type': 'application/json; charset=utf-8'};
+      return http.Response('{"message":"denied"}', 401, headers: json);
+    });
+    final store = testStore(
+      syncRepo: InMemoryAxoSyncRepository(
+        const AxoSyncSnapshot(
+          server: 'https://axo.example.com',
+          deviceId: 'dev1',
+          deviceName: 'Марта',
+        ),
+        'axo_test',
+      ),
+      apiFactory: (server) => AxoApi(server: server, client: client),
+    );
+    await store.load();
+    await store.syncNow();
+
+    expect(store.syncRevoked, isTrue);
+    // The record id stays, so a new code can reclaim the child's history.
+    expect(store.sync.deviceId, 'dev1');
+
+    tester.view.physicalSize = const Size(900, 2400);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await pumpParentSettings(tester, store);
+    await openParentSetting(tester, const Key('settings-parent-link'));
+
+    expect(find.byKey(const Key('sync-code-field')), findsOneWidget);
+    expect(find.text(S.linkUnauthorized), findsOneWidget);
+    expect(find.byKey(const Key('sync-send')), findsNothing);
+    expect(find.byKey(const Key('sync-unlink')), findsNothing);
   });
 }

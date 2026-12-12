@@ -1558,6 +1558,11 @@ class HabitStore extends ChangeNotifier {
 
   bool get isLinked => sync.isLinked;
 
+  /// The parent revoked this phone's token: nothing can be sent or pulled
+  /// until a new code is claimed. The link itself (and the device id) stays,
+  /// so a re-link can send that id back and keep the child's history.
+  bool get syncRevoked => syncFailure == AxoSyncFailure.unauthorized;
+
   Future<void> _loadSync() async {
     sync = await syncRepo.load();
     _armSyncPoll();
@@ -1570,9 +1575,9 @@ class HabitStore extends ChangeNotifier {
   void _armSyncPoll() {
     _syncPollTimer?.cancel();
     _syncPollTimer = null;
-    if (!_watchClock || !isLinked) return;
+    if (!_watchClock || !isLinked || syncRevoked) return;
     _syncPollTimer = Timer.periodic(syncPollInterval, (_) {
-      if (!isLinked) {
+      if (!isLinked || syncRevoked) {
         _syncPollTimer?.cancel();
         _syncPollTimer = null;
         return;
@@ -1613,6 +1618,9 @@ class HabitStore extends ChangeNotifier {
         code: request.code,
         name: name ?? AppConfig.appName,
         platform: syncPlatformName(),
+        // The record this phone had before a parent unlinked it, so a re-link
+        // keeps the child's history and points instead of forking a new one.
+        deviceId: sync.deviceId,
       );
       try {
         await syncRepo.writeToken(device.token);
@@ -1691,7 +1699,7 @@ class HabitStore extends ChangeNotifier {
 
   /// Sends the current state soon after a local change, coalescing bursts.
   void _scheduleUpload() {
-    if (!isLinked) return;
+    if (!isLinked || syncRevoked) return;
     _uploadTimer?.cancel();
     _uploadTimer = Timer(syncDebounce, () {
       _uploadTimer = null;
@@ -1701,7 +1709,7 @@ class HabitStore extends ChangeNotifier {
 
   /// Upload-only pass used by [_scheduleUpload]: no pull, no spinner.
   Future<void> _flushUpload() async {
-    if (!isLinked) return;
+    if (!isLinked || syncRevoked) return;
     if (syncing) {
       _uploadQueued = true;
       return;

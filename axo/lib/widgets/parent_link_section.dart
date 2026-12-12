@@ -124,7 +124,9 @@ class _ParentLinkSectionState extends State<ParentLinkSection> {
           return SingleChildScrollView(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: store.isLinked ? _linked(store) : _unlinked(store),
+              children: store.isLinked && !store.syncRevoked
+                  ? _linked(store)
+                  : _unlinked(store),
             ),
           );
         },
@@ -134,6 +136,12 @@ class _ParentLinkSectionState extends State<ParentLinkSection> {
 
   List<Widget> _unlinked(HabitStore store) {
     return [
+      // A parent unlinked this phone: say why the code field is back, the
+      // stored device id is still here and a new code keeps the child's data.
+      if (store.syncRevoked) ...[
+        const SizedBox(height: 8),
+        Text(S.linkUnauthorized, style: const TextStyle(color: Colors.red)),
+      ],
       const SizedBox(height: 8),
       TextField(
         key: const Key('sync-code-field'),

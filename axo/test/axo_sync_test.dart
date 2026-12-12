@@ -332,6 +332,77 @@ void main() {
       expect(store.syncFailure, AxoSyncFailure.codeNotFound);
     });
 
+    test(
+      'a re-link sends the device id the phone kept when a parent unlinked',
+      () async {
+        final backend = FakeBackend(changesStatus: 401);
+        final syncRepo = InMemoryAxoSyncRepository(
+          const AxoSyncSnapshot(
+            server: 'https://axo.example.com',
+            deviceId: 'old1',
+          ),
+          'axo_old',
+        );
+        final store = buildStore(syncRepo: syncRepo, apiFactory: backend.api);
+        await store.load();
+
+        // The parent unlinked the phone, so its old token is not accepted.
+        await store.syncNow();
+        expect(store.syncFailure, AxoSyncFailure.unauthorized);
+        expect(store.syncRevoked, isTrue);
+        expect(store.isLinked, isTrue);
+        expect(store.sync.deviceId, 'old1');
+
+        // The parent shows a new code and the server accepts again.
+        backend.changesStatus = 200;
+        final ok = await store.connectDevice(
+          AxoLinkRequest.tryParse('ABCD1234')!,
+        );
+
+        expect(ok, isTrue);
+        expect(backend.claims.single['device'], 'old1');
+        expect(store.sync.deviceId, 'dev1');
+        expect(store.syncRevoked, isFalse);
+        expect(store.isLinked, isTrue);
+      },
+    );
+
+    test('a first link sends no device id', () async {
+      final backend = FakeBackend();
+      final store = buildStore(
+        syncRepo: InMemoryAxoSyncRepository(),
+        apiFactory: backend.api,
+      );
+      await store.load();
+
+      await store.connectDevice(AxoLinkRequest.tryParse('ABCD1234')!);
+
+      expect(backend.claims.single.containsKey('device'), isFalse);
+    });
+
+    test(
+      'a kid unlink forgets the device id, so the next link is fresh',
+      () async {
+        final backend = FakeBackend();
+        final store = buildStore(
+          syncRepo: InMemoryAxoSyncRepository(
+            const AxoSyncSnapshot(
+              server: 'https://axo.example.com',
+              deviceId: 'dev1',
+            ),
+            'axo_test',
+          ),
+          apiFactory: backend.api,
+        );
+        await store.load();
+
+        await store.unlinkDevice();
+        await store.connectDevice(AxoLinkRequest.tryParse('ABCD1234')!);
+
+        expect(backend.claims.single.containsKey('device'), isFalse);
+      },
+    );
+
     test('applies parent tasks and verifications, then uploads them', () async {
       final backend = FakeBackend(
         changes: {

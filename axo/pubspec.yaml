@@ -1,7 +1,7 @@
 name: app
 description: "Аксо — трекер звичок з рожевим аксолотлем."
 publish_to: "none"
-version: 1.2.28+34
+version: 1.2.29+35
 
 environment:
   sdk: ^3.14.0
