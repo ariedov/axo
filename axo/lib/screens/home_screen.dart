@@ -79,195 +79,217 @@ class _HomeScreenState extends State<HomeScreen> {
           child: Center(
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 520),
-              child: CustomScrollView(
-                slivers: [
-                  SliverToBoxAdapter(
-                    child: Column(
-                      children: [
-                        const SizedBox(height: 8),
-                        Text(
-                          S.appName,
-                          style: Theme.of(context).textTheme.headlineMedium
-                              ?.copyWith(fontWeight: FontWeight.w900),
-                        ),
-                        PointsHero(
-                          points: store.totalPoints,
-                          streak: store.streak,
-                          onLabelTap: () => _openBonus(context),
-                        ),
-                        AxolotlMascot(mood: mood, size: 128),
-                        SpeechBubble(
-                          text: S.mascotLine(
-                            remaining: store.pendingCount,
-                            waiting: store.waitingCount,
-                            verified: store.verifiedCount,
-                            mood: mood,
-                            streak: store.streak,
+              child: RefreshIndicator(
+                key: const Key('home-refresh'),
+                onRefresh: _refresh,
+                color: AppColors.pink,
+                backgroundColor: AppColors.card,
+                child: CustomScrollView(
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  slivers: [
+                    SliverToBoxAdapter(
+                      child: Column(
+                        children: [
+                          const SizedBox(height: 8),
+                          Text(
+                            S.appName,
+                            style: Theme.of(context).textTheme.headlineMedium
+                                ?.copyWith(fontWeight: FontWeight.w900),
                           ),
-                        ),
-                        const GoodThingsCard(),
-                        const SizedBox(height: 8),
-                      ],
+                          PointsHero(
+                            points: store.totalPoints,
+                            streak: store.streak,
+                            onLabelTap: () => _openBonus(context),
+                          ),
+                          AxolotlMascot(mood: mood, size: 128),
+                          SpeechBubble(
+                            text: S.mascotLine(
+                              remaining: store.pendingCount,
+                              waiting: store.waitingCount,
+                              verified: store.verifiedCount,
+                              mood: mood,
+                              streak: store.streak,
+                            ),
+                          ),
+                          const GoodThingsCard(),
+                          const SizedBox(height: 8),
+                        ],
+                      ),
                     ),
-                  ),
-                  if (store.activeGoals.isNotEmpty) ...[
-                    SliverToBoxAdapter(child: _SectionTitle(title: S.goals)),
+                    if (store.activeGoals.isNotEmpty) ...[
+                      SliverToBoxAdapter(child: _SectionTitle(title: S.goals)),
+                      SliverList.builder(
+                        itemCount: store.activeGoals.length,
+                        itemBuilder: (context, index) {
+                          final goal = store.activeGoals[index];
+                          return GoalTile(
+                            goal: goal,
+                            points: store.totalPoints,
+                            onSpend: () => _spendGoal(context, goal),
+                          );
+                        },
+                      ),
+                    ],
+                    SliverToBoxAdapter(
+                      child: _SectionTitle(
+                        title: S.todaysTasks,
+                        subtitle: store.todayPossiblePoints == 0
+                            ? null
+                            : S.todayTaskPoints(
+                                store.todayEarnedPoints,
+                                store.todayPossiblePoints,
+                              ),
+                        onAdd: () => _addDailyTask(context),
+                        addKey: const Key('add-daily-task'),
+                      ),
+                    ),
                     SliverList.builder(
-                      itemCount: store.activeGoals.length,
+                      itemCount: store.todayDailyTasks.length,
                       itemBuilder: (context, index) {
-                        final goal = store.activeGoals[index];
-                        return GoalTile(
-                          goal: goal,
-                          points: store.totalPoints,
-                          onSpend: () => _spendGoal(context, goal),
+                        final task = store.todayDailyTasks[index];
+                        return TaskTile(
+                          task: task,
+                          onSubmit: () => store.submit(task.id),
+                          onUnsubmit: () => store.unsubmit(task.id),
+                          onVerify: () => _verify(context, task),
                         );
                       },
                     ),
-                  ],
-                  SliverToBoxAdapter(
-                    child: _SectionTitle(
-                      title: S.todaysTasks,
-                      subtitle: store.todayPossiblePoints == 0
-                          ? null
-                          : S.todayTaskPoints(
-                              store.todayEarnedPoints,
-                              store.todayPossiblePoints,
-                            ),
-                      onAdd: () => _addDailyTask(context),
-                      addKey: const Key('add-daily-task'),
-                    ),
-                  ),
-                  SliverList.builder(
-                    itemCount: store.todayDailyTasks.length,
-                    itemBuilder: (context, index) {
-                      final task = store.todayDailyTasks[index];
-                      return TaskTile(
-                        task: task,
-                        onSubmit: () => store.submit(task.id),
-                        onUnsubmit: () => store.unsubmit(task.id),
-                        onVerify: () => _verify(context, task),
-                      );
-                    },
-                  ),
-                  const SliverToBoxAdapter(child: GoodThingButton()),
-                  if (store.waitingCount > 0)
-                    const SliverToBoxAdapter(child: _ApproveCompleted()),
-                  if (store.pendingCount == 0 && store.waitingCount == 0)
-                    SliverToBoxAdapter(
-                      child: Padding(
-                        padding: const EdgeInsets.fromLTRB(24, 4, 24, 16),
-                        child: Text(
-                          S.allDone,
-                          textAlign: TextAlign.center,
-                          style: TextStyle(fontWeight: FontWeight.w800),
+                    const SliverToBoxAdapter(child: GoodThingButton()),
+                    if (store.waitingCount > 0)
+                      const SliverToBoxAdapter(child: _ApproveCompleted()),
+                    if (store.pendingCount == 0 && store.waitingCount == 0)
+                      SliverToBoxAdapter(
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(24, 4, 24, 16),
+                          child: Text(
+                            S.allDone,
+                            textAlign: TextAlign.center,
+                            style: TextStyle(fontWeight: FontWeight.w800),
+                          ),
                         ),
                       ),
+                    SliverToBoxAdapter(
+                      child: _SectionTitle(
+                        title: S.optionalTasks,
+                        subtitle: store.extraTasks.isEmpty
+                            ? S.optionalTasksHint
+                            : store.extraPossiblePoints == 0
+                            ? null
+                            : S.todayTaskPoints(
+                                store.extraEarnedPoints,
+                                store.extraPossiblePoints,
+                              ),
+                        onAdd: () => _addTodayTask(context),
+                        addKey: const Key('add-today-task'),
+                      ),
                     ),
-                  SliverToBoxAdapter(
-                    child: _SectionTitle(
-                      title: S.optionalTasks,
-                      subtitle: store.extraTasks.isEmpty
-                          ? S.optionalTasksHint
-                          : store.extraPossiblePoints == 0
-                          ? null
-                          : S.todayTaskPoints(
-                              store.extraEarnedPoints,
-                              store.extraPossiblePoints,
+                    SliverList.builder(
+                      itemCount: store.extraTasks.length,
+                      itemBuilder: (context, index) {
+                        final task = store.extraTasks[index];
+                        return TaskTile(
+                          task: task,
+                          onSubmit: () => store.submit(task.id),
+                          onUnsubmit: () => store.unsubmit(task.id),
+                          onVerify: () => _verify(context, task),
+                        );
+                      },
+                    ),
+                    SliverToBoxAdapter(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          _SectionTitle(
+                            title: S.miniGames,
+                            onMore: () => Navigator.push<void>(
+                              context,
+                              MaterialPageRoute<void>(
+                                builder: (_) => const GamesScreen(),
+                              ),
                             ),
-                      onAdd: () => _addTodayTask(context),
-                      addKey: const Key('add-today-task'),
+                            moreTooltip: S.allGames,
+                            moreKey: const Key('all-games'),
+                          ),
+                          if (store.gameLimitEnabled)
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(24, 0, 24, 12),
+                              child: Text(
+                                S.practiceOnly(
+                                  store.rewardedPlays,
+                                  store.playLimitMinutes,
+                                ),
+                                style: const TextStyle(
+                                  color: AppColors.muted,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                          if (store.gamesLocked)
+                            const Padding(
+                              padding: EdgeInsets.fromLTRB(24, 0, 24, 12),
+                              child: GamePlaysBanner(compact: true),
+                            ),
+                          GameCardsRow(
+                            games: pickRecentMiniGames(store.recentGameIds),
+                          ),
+                        ],
+                      ),
                     ),
-                  ),
-                  SliverList.builder(
-                    itemCount: store.extraTasks.length,
-                    itemBuilder: (context, index) {
-                      final task = store.extraTasks[index];
-                      return TaskTile(
-                        task: task,
-                        onSubmit: () => store.submit(task.id),
-                        onUnsubmit: () => store.unsubmit(task.id),
-                        onVerify: () => _verify(context, task),
-                      );
-                    },
-                  ),
-                  SliverToBoxAdapter(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        _SectionTitle(
-                          title: S.miniGames,
+                    SliverToBoxAdapter(
+                      child: Padding(
+                        padding: const EdgeInsets.only(top: 20),
+                        child: _SectionTitle(
+                          title: S.badges,
                           onMore: () => Navigator.push<void>(
                             context,
                             MaterialPageRoute<void>(
-                              builder: (_) => const GamesScreen(),
+                              builder: (_) => const BadgesScreen(),
                             ),
                           ),
-                          moreTooltip: S.allGames,
-                          moreKey: const Key('all-games'),
+                          moreTooltip: S.allBadges,
+                          moreKey: const Key('all-badges'),
                         ),
-                        if (store.gameLimitEnabled)
-                          Padding(
-                            padding: const EdgeInsets.fromLTRB(24, 0, 24, 12),
-                            child: Text(
-                              S.practiceOnly(
-                                store.rewardedPlays,
-                                store.playLimitMinutes,
-                              ),
-                              style: const TextStyle(
-                                color: AppColors.muted,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            ),
-                          ),
-                        if (store.gamesLocked)
-                          const Padding(
-                            padding: EdgeInsets.fromLTRB(24, 0, 24, 12),
-                            child: GamePlaysBanner(compact: true),
-                          ),
-                        GameCardsRow(
-                          games: pickRecentMiniGames(store.recentGameIds),
-                        ),
-                      ],
-                    ),
-                  ),
-                  SliverToBoxAdapter(
-                    child: Padding(
-                      padding: const EdgeInsets.only(top: 20),
-                      child: _SectionTitle(
-                        title: S.badges,
-                        onMore: () => Navigator.push<void>(
-                          context,
-                          MaterialPageRoute<void>(
-                            builder: (_) => const BadgesScreen(),
-                          ),
-                        ),
-                        moreTooltip: S.allBadges,
-                        moreKey: const Key('all-badges'),
                       ),
                     ),
-                  ),
-                  const SliverToBoxAdapter(child: BadgeShelf()),
-                  SliverToBoxAdapter(
-                    child: Padding(
-                      padding: const EdgeInsets.only(top: 20),
-                      child: _SectionTitle(title: S.calendar),
+                    const SliverToBoxAdapter(child: BadgeShelf()),
+                    SliverToBoxAdapter(
+                      child: Padding(
+                        padding: const EdgeInsets.only(top: 20),
+                        child: _SectionTitle(title: S.calendar),
+                      ),
                     ),
-                  ),
-                  const SliverToBoxAdapter(child: TaskCalendar()),
-                  const SliverToBoxAdapter(
-                    child: StrikesCard(key: Key('strikes-card')),
-                  ),
-                  const SliverToBoxAdapter(child: _ParentSection()),
-                  SliverToBoxAdapter(
-                    child: SizedBox(height: store.timerEnabled ? 88 : 28),
-                  ),
-                ],
+                    const SliverToBoxAdapter(child: TaskCalendar()),
+                    const SliverToBoxAdapter(
+                      child: StrikesCard(key: Key('strikes-card')),
+                    ),
+                    const SliverToBoxAdapter(child: _ParentSection()),
+                    SliverToBoxAdapter(
+                      child: SizedBox(height: store.timerEnabled ? 88 : 28),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
         ),
       ),
     );
+  }
+
+  /// Pull-to-refresh: ask the parent's server for its answers and merge them.
+  /// The merge is the same pass [HabitStore.syncNow] runs on start and on
+  /// resume, so the blocking cover shows while it runs; a refresh that does not
+  /// work out stays silent, exactly like the one in parent settings.
+  Future<void> _refresh() async {
+    final store = HabitScope.of(context);
+    if (!store.isLinked) {
+      // Nothing to pull from: settle today instead so the gesture still means
+      // something on a phone that is not paired.
+      await store.ensureToday();
+      return;
+    }
+    await store.syncNow();
   }
 
   Future<void> _openTimer(BuildContext context) async {
