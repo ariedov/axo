@@ -42,12 +42,22 @@ badges).
 | Screen | Data |
 | --- | --- |
 | Children | `devices`, `device_state` (points, bond), today's `days` row |
-| Child | `tasks` (mandatory/optional), `task_statuses` for a day, last 7 `days` |
+| Child | `tasks` (mandatory/optional), `task_statuses` for a day, last 7 `days`, `game_plays` + `timer_sessions` for today's activity, `days.highlight` for good things |
 | Task editor | creates/updates `tasks` with `source: parent`, archives on delete |
 
 Marking a task ready/verified writes `task_statuses` with `updatedBy: parent`;
 the kid app picks those changes up through `GET /api/axo/changes`. If the child
 has not uploaded a status row for that task yet, the parent app creates one.
+
+## Activity, good things and the focus timer
+
+The kid app uploads games, timer sessions and the day's note within a second of
+the event, so the child screen's **Activity** and **Good things** sections are
+live: `game_plays` (one row per finished round) and `timer_sessions` (one row
+per session, `running` while it runs) are read newest first, and the focused
+minutes are summed from `elapsedMillis`. A day is the child's local day: rows
+are grouped by `at`, or by `endedAt`/`startedAt` for a session, after both are
+converted to local time.
 
 Rows the parent edits are protected from a stale export: the backend keeps
 parent edits newer than an upload's `exportedAt`.
@@ -56,7 +66,7 @@ parent edits newer than an upload's `exportedAt`.
 
 ```bash
 flutter analyze
-flutter test          # 28 widget/unit tests, all against a fake AxoApi
+flutter test          # 50 widget/unit tests, all against a fake AxoApi
 ```
 
 `test/fake_api.dart` implements `AxoApi` in memory, so tests never hit the

@@ -6,6 +6,7 @@ import 'package:axo_parent/state/language_controller.dart';
 import 'package:axo_parent/strings.dart';
 import 'package:axo_parent/theme.dart';
 import 'package:axo_parent/util/dates.dart';
+import 'package:axo_parent/widgets/activity_card.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -150,5 +151,48 @@ void main() {
       S.apiError('Your session expired. Sign in again.'),
       'Сесія завершилася. Увійдіть знову.',
     );
+    // Games, good things and the focus timer.
+    expect(S.gameRounds(1), '1 раунд');
+    expect(S.gameRounds(3), '3 раунди');
+    expect(S.gameRounds(5), '5 раундів');
+    expect(S.gameRounds(11), '11 раундів');
+    expect(S.gameRounds(22), '22 раунди');
+    expect(S.gameName('times_tables'), 'Таблиця множення');
+    expect(S.gameName('memory'), 'Пам’ять');
+    expect(S.gameName('science'), 'Science');
+    expect(S.focusLine(1, 12), '1 сесія · 12 хв');
+    expect(S.focusLine(3, 25), '3 сесії · 25 хв');
+    expect(S.focusLine(5, 30), '5 сесій · 30 хв');
+  });
+
+  testWidgets('the activity card speaks Ukrainian', (tester) async {
+    final now = DateTime.now();
+
+    await tester.pumpWidget(
+      _wrap(
+        Scaffold(
+          body: ActivityCard(
+            plays: [GamePlay(gameId: 'memory', at: now)],
+            timers: [
+              TimerSession(
+                sessionId: 's1',
+                targetMillis: 600000,
+                elapsedMillis: 600000,
+                startedAt: now,
+                endedAt: now,
+                status: 'completed',
+              ),
+            ],
+            today: dayKey(now),
+          ),
+        ),
+      ),
+    );
+
+    expect(find.text('Ігри сьогодні'), findsOneWidget);
+    expect(find.textContaining('1 раунд'), findsOneWidget);
+    expect(find.textContaining('Пам’ять ×1'), findsOneWidget);
+    expect(find.text('Фокус сьогодні'), findsOneWidget);
+    expect(find.textContaining('1 сесія · 10 хв'), findsOneWidget);
   });
 }

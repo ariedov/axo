@@ -253,6 +253,90 @@ class DayRecord {
   DateTime? get date => parseDayKey(day);
 }
 
+/// One finished game round the child played (`game_plays`).
+///
+/// The kid app uploads these as they happen, so the parent can see today's
+/// play without waiting for a day to close.
+class GamePlay {
+  const GamePlay({required this.gameId, this.at});
+
+  /// The kid app's game id, e.g. `memory` or `times_tables`.
+  final String gameId;
+
+  /// When the round finished, in local time.
+  final DateTime? at;
+
+  factory GamePlay.fromJson(Map<String, dynamic> json) => GamePlay(
+    gameId: json['gameId']?.toString() ?? '',
+    at: parseServerDate(json['at']),
+  );
+
+  /// The local day this round belongs to, as `YYYY-MM-DD`.
+  String? get day => at == null ? null : dayKey(at!);
+}
+
+/// One focus-timer session (`timer_sessions`).
+///
+/// The kid app upserts the same `sessionId`, so a running session becomes
+/// completed once it ends.
+class TimerSession {
+  const TimerSession({
+    required this.sessionId,
+    this.reason = '',
+    this.targetMillis = 0,
+    this.elapsedMillis = 0,
+    this.startedAt,
+    this.endedAt,
+    this.runningSince,
+    this.status = 'completed',
+  });
+
+  final String sessionId;
+
+  /// What the child set the timer for, typed by them.
+  final String reason;
+  final int targetMillis;
+  final int elapsedMillis;
+  final DateTime? startedAt;
+  final DateTime? endedAt;
+
+  /// Set only while the session is paused/running; when it last resumed.
+  final DateTime? runningSince;
+
+  /// `running`, `paused`, `completed` or `abandoned`.
+  final String status;
+
+  factory TimerSession.fromJson(Map<String, dynamic> json) => TimerSession(
+    sessionId: json['sessionId']?.toString() ?? '',
+    reason: json['reason']?.toString() ?? '',
+    targetMillis: _int(json['targetMillis']),
+    elapsedMillis: _int(json['elapsedMillis']),
+    startedAt: parseServerDate(json['startedAt']),
+    endedAt: parseServerDate(json['endedAt']),
+    runningSince: parseServerDate(json['runningSince']),
+    status: json['status']?.toString() ?? 'completed',
+  );
+
+  bool get isRunning => status == 'running';
+
+  /// The moment the session counts towards: its end, or its start while open.
+  DateTime? get anchor => endedAt ?? startedAt;
+
+  /// The local day of [anchor], as `YYYY-MM-DD`.
+  String? get day => anchor == null ? null : dayKey(anchor!);
+
+  /// Focused time, including the part of a session still running.
+  int get focusedMillis {
+    final since = runningSince;
+    if (!isRunning || since == null) return elapsedMillis;
+    final live = DateTime.now().difference(since).inMilliseconds;
+    return elapsedMillis + (live > 0 ? live : 0);
+  }
+
+  /// Whole focused minutes, rounded down.
+  int get focusedMinutes => focusedMillis ~/ 60000;
+}
+
 /// One `link_codes` row.
 class LinkCode {
   const LinkCode({

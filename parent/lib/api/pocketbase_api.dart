@@ -153,6 +153,42 @@ class PocketBaseAxoApi implements AxoApi {
   }
 
   @override
+  Future<List<GamePlay>> fetchGamePlays(
+    String deviceId, {
+    int limit = 100,
+  }) async {
+    final records = await _guard(
+      () => _pb
+          .collection('game_plays')
+          .getList(
+            perPage: limit,
+            filter: _deviceFilter(deviceId),
+            sort: '-at',
+          ),
+    );
+    return [for (final record in records.items) GamePlay.fromJson(record.data)];
+  }
+
+  @override
+  Future<List<TimerSession>> fetchTimerSessions(
+    String deviceId, {
+    int limit = 50,
+  }) async {
+    final records = await _guard(
+      () => _pb
+          .collection('timer_sessions')
+          .getList(
+            perPage: limit,
+            filter: _deviceFilter(deviceId),
+            sort: '-startedAt',
+          ),
+    );
+    return [
+      for (final record in records.items) TimerSession.fromJson(record.data),
+    ];
+  }
+
+  @override
   Future<LinkCode> createLinkCode() async {
     final response = await _guard(
       () => _pb.send<Map<String, dynamic>>(

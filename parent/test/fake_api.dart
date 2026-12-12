@@ -11,6 +11,8 @@ class FakeAxoApi implements AxoApi {
     this.tasks = const {},
     this.statuses = const {},
     this.days = const {},
+    this.plays = const {},
+    this.timers = const {},
     this.signInError,
   });
 
@@ -20,6 +22,8 @@ class FakeAxoApi implements AxoApi {
   Map<String, List<AxoTask>> tasks;
   Map<String, List<TaskStatusRow>> statuses;
   Map<String, List<DayRecord>> days;
+  Map<String, List<GamePlay>> plays;
+  Map<String, List<TimerSession>> timers;
   String? signInError;
 
   String? linkedDeviceId;
@@ -120,6 +124,18 @@ class FakeAxoApi implements AxoApi {
   @override
   Future<List<DayRecord>> fetchDays(String deviceId, {int limit = 7}) async =>
       (days[deviceId] ?? const []).take(limit).toList();
+
+  @override
+  Future<List<GamePlay>> fetchGamePlays(
+    String deviceId, {
+    int limit = 100,
+  }) async => (plays[deviceId] ?? const []).take(limit).toList();
+
+  @override
+  Future<List<TimerSession>> fetchTimerSessions(
+    String deviceId, {
+    int limit = 50,
+  }) async => (timers[deviceId] ?? const []).take(limit).toList();
 
   @override
   Future<LinkCode> createLinkCode() async => nextLinkCode;

@@ -188,6 +188,71 @@ class S {
     'No finished days yet — they show up after the next upload.',
   );
 
+  // Games, good things and the focus timer.
+  static String get gamesToday => _t('Ігри сьогодні', 'Games today');
+  static String get noGamesToday =>
+      _t('Сьогодні ще не гралися.', 'No games played today yet.');
+  static String gameRounds(int rounds) {
+    if (isEnglish) return rounds == 1 ? '1 round' : '$rounds rounds';
+    final rest = rounds % 100;
+    if (rest >= 11 && rest <= 14) return '$rounds раундів';
+    return switch (rounds % 10) {
+      1 => '$rounds раунд',
+      2 || 3 || 4 => '$rounds раунди',
+      _ => '$rounds раундів',
+    };
+  }
+
+  /// `Пам’ять ×2, Ділення ×1` — the day's games, most played first.
+  static String gameTally(List<String> labels, List<int> counts) {
+    final parts = <String>[
+      for (var index = 0; index < labels.length; index++)
+        '${labels[index]} ×${counts[index]}',
+    ];
+    return parts.join(', ');
+  }
+
+  /// A readable name for a kid-app game id.
+  static String gameName(String gameId) {
+    final id = gameId.trim();
+    if (id.isEmpty) return _t('Гра', 'Game');
+    return switch (id) {
+      'times_tables' => _t('Таблиця множення', 'Times tables'),
+      'spelling' => _t('Правопис', 'Spelling'),
+      'english' => _t('Англійська', 'English'),
+      'division' => _t('Ділення', 'Division'),
+      'memory' => _t('Пам’ять', 'Memory'),
+      'simon' => _t('Послідовність', 'Simon'),
+      _ => id[0].toUpperCase() + id.substring(1).replaceAll('_', ' '),
+    };
+  }
+
+  static String get goodThings => _t('Хороші речі', 'Good things');
+  static String get noGoodThings => _t(
+    'Дитина ще не додала хороших речей.',
+    'Your child has not noted anything good yet.',
+  );
+
+  static String get focusToday => _t('Фокус сьогодні', 'Focus today');
+  static String get noFocusToday =>
+      _t('Сьогодні таймера ще не було.', 'No timer sessions today yet.');
+  static String focusLine(int sessions, int minutes) {
+    final length = isEnglish
+        ? (minutes == 1 ? '1 min' : '$minutes min')
+        : '$minutes хв';
+    final count = isEnglish
+        ? (sessions == 1 ? '1 session' : '$sessions sessions')
+        : sessions == 1
+        ? '$sessions сесія'
+        : (sessions % 10 >= 2 && sessions % 10 <= 4 && (sessions % 100 < 12 || sessions % 100 > 14))
+        ? '$sessions сесії'
+        : '$sessions сесій';
+    return '$count · $length';
+  }
+
+  static String get focusRunning => _t('іде зараз', 'running now');
+  static String get activity => _t('Активність', 'Activity');
+
   static String moodLabel(int? bond) {
     if (bond == null) return _t('Невідомо', 'Unknown');
     if (bond >= 80) return _t('Радісний', 'Joyful');

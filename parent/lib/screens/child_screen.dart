@@ -5,6 +5,7 @@ import '../models.dart';
 import '../strings.dart';
 import '../theme.dart';
 import '../util/dates.dart';
+import '../widgets/activity_card.dart';
 import '../widgets/history_strip.dart';
 import '../widgets/snacks.dart';
 import '../widgets/status_chip.dart';
@@ -31,11 +32,38 @@ class _ChildScreenState extends State<ChildScreen> {
   List<AxoTask> _tasks = const [];
   List<TaskStatusRow> _statuses = const [];
   List<DayRecord> _days = const [];
+  List<GamePlay> _plays = const [];
+  List<TimerSession> _timers = const [];
+  bool _activityFailed = false;
 
   @override
   void initState() {
     super.initState();
     _load();
+  }
+
+  /// Games and timer sessions come from their own collections; an older
+  /// backend without them must not break the rest of the screen.
+  Future<void> _loadActivity() async {
+    try {
+      final results = await Future.wait([
+        widget.api.fetchGamePlays(_device.id),
+        widget.api.fetchTimerSessions(_device.id),
+      ]);
+      if (!mounted) return;
+      setState(() {
+        _plays = results[0] as List<GamePlay>;
+        _timers = results[1] as List<TimerSession>;
+        _activityFailed = false;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _plays = const [];
+        _timers = const [];
+        _activityFailed = true;
+      });
+    }
   }
 
   Future<void> _load() async {
@@ -45,7 +73,7 @@ class _ChildScreenState extends State<ChildScreen> {
         widget.api.fetchDeviceState(_device.id),
         widget.api.fetchTasks(_device.id),
         widget.api.fetchStatuses(_device.id, _today),
-        widget.api.fetchDays(_device.id),
+        widget.api.fetchDays(_device.id, limit: 30),
       ]);
       if (!mounted) return;
       setState(() {
@@ -55,6 +83,7 @@ class _ChildScreenState extends State<ChildScreen> {
         _days = results[3] as List<DayRecord>;
         _loading = false;
       });
+      await _loadActivity();
     } on AxoApiException catch (error) {
       if (!mounted) return;
       setState(() {
@@ -316,7 +345,29 @@ class _ChildScreenState extends State<ChildScreen> {
                 style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
               ),
               const SizedBox(height: 10),
-              HistoryStrip(days: _days),
+              HistoryStrip(days: _days.take(7).toList()),
+              if (!_activityFailed) ...[
+                const SizedBox(height: 26),
+                Text(
+                  S.activity,
+                  style: const TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                ActivityCard(plays: _plays, timers: _timers, today: _today),
+                const SizedBox(height: 26),
+                Text(
+                  S.goodThings,
+                  style: const TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                GoodThingsCard(days: _days),
+              ],
             ],
           ],
         ),

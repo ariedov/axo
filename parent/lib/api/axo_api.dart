@@ -50,6 +50,17 @@ abstract class AxoApi {
   /// The newest [limit] `days` rows, newest first.
   Future<List<DayRecord>> fetchDays(String deviceId, {int limit = 7});
 
+  /// The newest games the child finished, newest first.
+  ///
+  /// Rounds are uploaded as they happen, so this includes today's.
+  Future<List<GamePlay>> fetchGamePlays(String deviceId, {int limit = 100});
+
+  /// The newest focus-timer sessions, newest first.
+  Future<List<TimerSession>> fetchTimerSessions(
+    String deviceId, {
+    int limit = 50,
+  });
+
   Future<LinkCode> createLinkCode();
 
   /// The current state of a link code, or null when it was deleted.
