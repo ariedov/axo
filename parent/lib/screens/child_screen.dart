@@ -206,22 +206,29 @@ class _ChildScreenState extends State<ChildScreen> {
     return byDay.values.toList()..sort((a, b) => b.day.compareTo(a.day));
   }
 
-  /// The selected day's rows. Today also gets computed pending rows for tasks
-  /// the child has not reported yet; a past day is shown exactly as it was
-  /// recorded, because which tasks were due then is not knowable from now.
+  /// The selected day's rows, in the order the tasks were set up.
+  ///
+  /// A row belongs to a day only when its task is due then. The phone records a
+  /// status for every recurring task every day, so taking the rows as they come
+  /// would put a Monday-only task on every day. A task the list no longer has
+  /// (deleted on the phone) keeps the rows it was recorded with, and today also
+  /// gets computed pending rows for tasks the child has not reported yet.
   List<TaskStatusRow> get _dayRows {
-    if (_selected != _today) return _statuses;
-    final byTaskId = {for (final row in _statuses) row.taskId: row};
-    final due = _tasks.where((task) => task.isDueOn(DateTime.now()));
+    final date = parseDayKey(_selected) ?? DateTime.now();
+    final known = {for (final task in _tasks) task.taskId};
+    final recorded = {for (final row in _statuses) row.taskId: row};
     final rows = <TaskStatusRow>[];
-    final seen = <String>{};
-    for (final task in due) {
-      final existing = byTaskId[task.taskId];
-      rows.add(existing ?? TaskStatusRow.expected(task, _selected));
-      seen.add(task.taskId);
+    for (final task in _tasks) {
+      if (!task.isDueOn(date)) continue;
+      final row = recorded[task.taskId];
+      if (row != null) {
+        rows.add(row);
+      } else if (_selected == _today) {
+        rows.add(TaskStatusRow.expected(task, _selected));
+      }
     }
     for (final row in _statuses) {
-      if (!seen.contains(row.taskId)) rows.add(row);
+      if (!known.contains(row.taskId)) rows.add(row);
     }
     return rows;
   }

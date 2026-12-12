@@ -4,6 +4,7 @@ import '../api/axo_api.dart';
 import '../models.dart';
 import '../strings.dart';
 import '../theme.dart';
+import '../util/dates.dart';
 import '../util/uuid.dart';
 import '../widgets/snacks.dart';
 import '../widgets/task_icon.dart';
@@ -42,6 +43,30 @@ class _TaskEditorScreenState extends State<TaskEditorScreen> {
 
   bool get _isEditing => widget.task != null;
 
+  /// A task with no weekdays picked is a one-off for one day — the day it was
+  /// made for, kept when it is edited — and every day otherwise.
+  bool get _oneOff {
+    if (_weekdays.isNotEmpty) return false;
+    final task = widget.task;
+    if (task != null) return task.todayOnly;
+    return widget.defaultDay != null;
+  }
+
+  /// The day a one-off task belongs to, or null when it is not one.
+  String? get _oneOffDay {
+    if (!_oneOff) return null;
+    final task = widget.task;
+    if (task != null && task.todayOnly) return task.day ?? widget.defaultDay;
+    return widget.defaultDay;
+  }
+
+  /// `12 груд` / `12 Dec`, or null when the day is unknown.
+  String? get _oneOffLabel {
+    final date = parseDayKey(_oneOffDay);
+    if (date == null) return null;
+    return '${date.day} ${S.monthName(date.month)}';
+  }
+
   @override
   void initState() {
     super.initState();
@@ -69,8 +94,8 @@ class _TaskEditorScreenState extends State<TaskEditorScreen> {
       icon: _icon,
       optional: _optional,
       weekdays: (_weekdays.toList()..sort()),
-      todayOnly: !_isEditing && _weekdays.isEmpty && widget.defaultDay != null,
-      day: widget.defaultDay,
+      todayOnly: _oneOff,
+      day: _oneOffDay,
     );
     setState(() => _busy = true);
     try {
@@ -221,7 +246,10 @@ class _TaskEditorScreenState extends State<TaskEditorScreen> {
               ),
               const SizedBox(height: 4),
               Text(
-                S.daysHint,
+                _oneOffLabel == null
+                    ? S.daysHint
+                    : S.oneOffOn(_oneOffLabel!),
+                key: const Key('days-hint'),
                 style: TextStyle(fontSize: 12, color: AxoColors.muted),
               ),
               const SizedBox(height: 8),

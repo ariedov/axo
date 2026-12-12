@@ -419,6 +419,8 @@ class S {
     'Якщо нічого не вибрано — щодня.',
     'Nothing selected means every day.',
   );
+  static String oneOffOn(String label) =>
+      _t('Разове завдання на $label', 'A one-off task for $label');
   static String get save => _t('Зберегти', 'Save');
   static String get saveChanges => _t('Зберегти зміни', 'Save changes');
   static String get addTaskSave => _t('Додати завдання', 'Add task');

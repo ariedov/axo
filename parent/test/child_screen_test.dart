@@ -16,6 +16,9 @@ AxoTask _task(
   String title, {
   bool optional = false,
   int points = 5,
+  List<int> weekdays = const [],
+  bool todayOnly = false,
+  String? day,
 }) {
   return AxoTask(
     recordId: 'rec-$id',
@@ -24,6 +27,9 @@ AxoTask _task(
     points: points,
     optional: optional,
     icon: optional ? 'pet' : 'teeth',
+    weekdays: weekdays,
+    todayOnly: todayOnly,
+    day: day,
   );
 }
 
@@ -294,6 +300,172 @@ void main() {
 
     expect(find.byKey(const Key('action-pending')), findsNothing);
     expect(find.byKey(const Key('action-ready')), findsOneWidget);
+  });
+
+  testWidgets('a task that is not due today stays out of today list', (
+    tester,
+  ) async {
+    final now = DateTime.now();
+    final otherDay = now.weekday == DateTime.sunday
+        ? DateTime.monday
+        : now.weekday + 1;
+    final api = FakeAxoApi(
+      tasks: {
+        'dev1': [
+          _task('a', 'Brush teeth', weekdays: [otherDay]),
+        ],
+      },
+      // The phone records a status for every recurring task every day.
+      statuses: {
+        'dev1': [
+          TaskStatusRow(
+            recordId: 'r-a',
+            taskId: 'a',
+            day: dayKey(now),
+            status: TaskStatus.pending,
+            title: 'Brush teeth',
+          ),
+        ],
+      },
+    );
+
+    await tester.pumpWidget(_wrap(api));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Brush teeth'), findsNothing);
+    expect(find.text('Nothing mandatory today.'), findsOneWidget);
+  });
+
+  testWidgets('a one-off task for another day stays out of today list', (
+    tester,
+  ) async {
+    final api = FakeAxoApi(
+      tasks: {
+        'dev1': [
+          _task('a', 'Pack the bag', todayOnly: true, day: _dayBack(3)),
+        ],
+      },
+      statuses: {
+        'dev1': [
+          TaskStatusRow(
+            recordId: 'r-a',
+            taskId: 'a',
+            day: dayKey(DateTime.now()),
+            status: TaskStatus.pending,
+            title: 'Pack the bag',
+          ),
+        ],
+      },
+    );
+
+    await tester.pumpWidget(_wrap(api));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Pack the bag'), findsNothing);
+  });
+
+  testWidgets('a past day only lists tasks that were due that day', (
+    tester,
+  ) async {
+    final past = _dayBack(84);
+    final pastDate = parseDayKey(past)!;
+    final otherDay = pastDate.weekday == DateTime.sunday
+        ? DateTime.monday
+        : pastDate.weekday + 1;
+    final api = FakeAxoApi(
+      tasks: {
+        'dev1': [
+          _task('due', 'Brush teeth', weekdays: [pastDate.weekday]),
+          _task('off', 'Water plants', weekdays: [otherDay]),
+        ],
+      },
+      statuses: {
+        'dev1': [
+          TaskStatusRow(
+            recordId: 'r-due',
+            taskId: 'due',
+            day: past,
+            status: TaskStatus.pending,
+            title: 'Brush teeth',
+          ),
+          TaskStatusRow(
+            recordId: 'r-off',
+            taskId: 'off',
+            day: past,
+            status: TaskStatus.pending,
+            title: 'Water plants',
+          ),
+        ],
+      },
+      days: {
+        'dev1': [DayRecord(day: past, completed: 1, total: 2)],
+      },
+    );
+
+    await tester.pumpWidget(_wrap(api));
+    await tester.pumpAndSettle();
+    await _openPicker(tester);
+    await tester.tap(find.byKey(Key('day-$past')));
+    await tester.pumpAndSettle();
+    await _scrollToTasks(tester);
+
+    expect(find.text('Brush teeth'), findsOneWidget);
+    expect(find.text('Water plants'), findsNothing);
+  });
+
+  testWidgets('editing a one-off task keeps it on its own day', (tester) async {
+    final today = dayKey(DateTime.now());
+    final api = FakeAxoApi(
+      tasks: {
+        'dev1': [_task('a', 'Pack the bag', todayOnly: true, day: today)],
+      },
+    );
+    await tester.pumpWidget(_wrap(api));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('task-a')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('action-edit')));
+    await tester.pumpAndSettle();
+
+    // The editor says the task is a one-off, not an every-day one.
+    expect(find.textContaining('A one-off task for'), findsOneWidget);
+
+    await tester.enterText(find.byKey(const Key('task-points')), '9');
+    await tester.tap(find.byKey(const Key('save-task')));
+    await tester.pumpAndSettle();
+
+    final draft = api.updatedTasks.single.draft;
+    expect(draft.points, 9);
+    expect(draft.todayOnly, isTrue);
+    expect(draft.day, today);
+  });
+
+  testWidgets('picking weekdays turns a one-off back into a repeating task', (
+    tester,
+  ) async {
+    final today = dayKey(DateTime.now());
+    final api = FakeAxoApi(
+      tasks: {
+        'dev1': [_task('a', 'Pack the bag', todayOnly: true, day: today)],
+      },
+    );
+    await tester.pumpWidget(_wrap(api));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('task-a')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('action-edit')));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('weekday-3')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('save-task')));
+    await tester.pumpAndSettle();
+
+    final draft = api.updatedTasks.single.draft;
+    expect(draft.todayOnly, isFalse);
+    expect(draft.weekdays, [DateTime.wednesday]);
   });
 
   testWidgets('a past day shows its own tasks and can be verified there', (
