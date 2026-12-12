@@ -276,6 +276,59 @@ func TestParentWithoutFamilySeesNothing(t *testing.T) {
 }
 
 // Two parents of the same family both see every child of that family.
+// The kid app reports itself as "Axo"; the household renames the child from the
+// parent app, and only within its own family.
+func TestParentsRenameTheirOwnChild(t *testing.T) {
+	f := newFixture(t)
+	own := f.devices["a"]
+	other := f.devices["b"]
+
+	scenarios := []tests.ApiScenario{
+		{
+			Name:            "a parent renames the child",
+			Method:          http.MethodPatch,
+			URL:             "/api/collections/devices/records/" + own.Id,
+			Headers:         f.auth("a"),
+			Body:            strings.NewReader(`{"name":"  Mia  "}`),
+			ExpectedStatus:  200,
+			ExpectedContent: []string{`"name":"Mia"`},
+		},
+		{
+			Name:               "the other family cannot rename it",
+			Method:             http.MethodPatch,
+			URL:                "/api/collections/devices/records/" + own.Id,
+			Headers:            f.auth("b"),
+			Body:               strings.NewReader(`{"name":"Hijacked"}`),
+			ExpectedStatus:     404,
+			NotExpectedContent: []string{"Hijacked"},
+		},
+		{
+			Name:               "a blank name is refused",
+			Method:             http.MethodPatch,
+			URL:                "/api/collections/devices/records/" + own.Id,
+			Headers:            f.auth("a"),
+			Body:               strings.NewReader(`{"name":"   "}`),
+			ExpectedStatus:     400,
+			ExpectedContent:    []string{"Give the child a name."},
+			NotExpectedContent: []string{`"name":""`},
+		},
+		{
+			Name:               "a parent still cannot rename another family's child",
+			Method:             http.MethodPatch,
+			URL:                "/api/collections/devices/records/" + other.Id,
+			Headers:            f.auth("a"),
+			Body:               strings.NewReader(`{"name":"Mine now"}`),
+			ExpectedStatus:     404,
+			NotExpectedContent: []string{"Mine now"},
+		},
+	}
+	for _, scenario := range scenarios {
+		scenario.TestAppFactory = func(t testing.TB) *tests.TestApp { return f.app }
+		scenario.DisableTestAppCleanup = true
+		t.Run(scenario.Name, scenario.Test)
+	}
+}
+
 func TestSecondParentSharesTheFamily(t *testing.T) {
 	f := newFixture(t)
 	coParent := f.create(t, "users", map[string]any{

@@ -53,6 +53,19 @@ func Register(app core.App, r *router.Router[*core.RequestEvent], publicURL stri
 	api.GET("/changes", s.handleChanges)
 	r.GET("/link/{code}", s.handleLinkPage)
 
+	// A parent names a child by renaming its device record; the app trims and
+	// checks length, this keeps a blank name out of the database as well.
+	validateDeviceName := func(e *core.RecordRequestEvent) error {
+		name := strings.TrimSpace(e.Record.GetString("name"))
+		if name == "" {
+			return e.BadRequestError("Give the child a name.", nil)
+		}
+		e.Record.Set("name", name)
+		return e.Next()
+	}
+	app.OnRecordCreateRequest("devices").BindFunc(validateDeviceName)
+	app.OnRecordUpdateRequest("devices").BindFunc(validateDeviceName)
+
 	// Housekeeping: mark stale codes so the dashboard stays readable.
 	app.Cron().MustAdd("axo_expire_link_codes", "*/10 * * * *", func() {
 		records, err := app.FindRecordsByFilter("link_codes", "status = 'pending' && expiresAt < {:now}", "", 0, 0,

@@ -143,6 +143,15 @@ POST /api/collections/tasks/records
  "source":"parent"}
 ```
 
+Rename a child (the kid device reports itself as "Axo"; the parent app gives it
+a household name). The name is trimmed, must not be blank, and the child's own
+`/api/axo/device/me` reports the new value:
+
+```
+PATCH /api/collections/devices/records/<deviceId>
+{"name":"Mia"}
+```
+
 Mark ready / verified:
 
 ```

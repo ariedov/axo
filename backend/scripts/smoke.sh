@@ -117,4 +117,23 @@ LEAK=$(curl -sf "$BASE/api/collections/days/records?filter=device='$DEVICE'" \
   -H "Authorization: $OTHER_TOKEN" | json '.items | length')
 [ "$LEAK" = "0" ] || { echo "days leaked to another family"; exit 1; }
 
+say "parents rename the child, the kid app sees it"
+# The kid app reports itself as "Axo"; the household names it from the parent app.
+NAME=$(curl -sf -X PATCH "$BASE/api/collections/devices/records/$DEVICE" \
+  -H "Authorization: $PARENT_TOKEN" -H 'Content-Type: application/json' \
+  -d '{"name":"  Mia  "}' | json .name)
+[ "$NAME" = "Mia" ] || { echo "expected the name to be trimmed to Mia, got $NAME"; exit 1; }
+NAME=$(curl -sf -X PATCH "$BASE/api/collections/devices/records/$DEVICE" \
+  -H "Authorization: $CO_TOKEN" -H 'Content-Type: application/json' \
+  -d '{"name":"Mia K."}' | json .name)
+[ "$NAME" = "Mia K." ] || { echo "the co-parent could not rename the child, got $NAME"; exit 1; }
+SEEN=$(curl -sf "$BASE/api/axo/device/me" -H "Authorization: Bearer $DEVICE_TOKEN" | json .device.name)
+[ "$SEEN" = "Mia K." ] || { echo "the kid app still sees '$SEEN'"; exit 1; }
+code=$(curl -s -o /dev/null -w '%{http_code}' -X PATCH "$BASE/api/collections/devices/records/$DEVICE" \
+  -H "Authorization: $OTHER_TOKEN" -H 'Content-Type: application/json' -d '{"name":"Hijacked"}')
+[ "$code" = "404" ] || { echo "expected 404 renaming another family's child, got $code"; exit 1; }
+code=$(curl -s -o /dev/null -w '%{http_code}' -X PATCH "$BASE/api/collections/devices/records/$DEVICE" \
+  -H "Authorization: $PARENT_TOKEN" -H 'Content-Type: application/json' -d '{"name":"   "}')
+[ "$code" = "400" ] || { echo "expected 400 for a blank name, got $code"; exit 1; }
+
 say "OK — all smoke checks passed"
