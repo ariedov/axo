@@ -118,6 +118,7 @@ class HabitStore extends ChangeNotifier {
   Future<void>? _ensureTodayFuture;
   Timer? _dayTimer;
   Timer? _uploadTimer;
+  Timer? _syncPollTimer;
   bool _uploadQueued = false;
 
   int totalPoints = 0;
@@ -137,6 +138,10 @@ class HabitStore extends ChangeNotifier {
   int strikes = 0;
   String? strikeDay;
   int penaltyPoints = AppConfig.defaultPenaltyPoints;
+
+  /// Parent strike commands already applied here (oldest first), kept so a
+  /// failed ack cannot apply the same strike twice.
+  List<String> appliedStrikeCommands = [];
   bool gameLimitEnabled = AppConfig.defaultGameLimitEnabled;
   int rewardedPlays = AppConfig.rewardedPlays;
   int playLimitMinutes = AppConfig.playLimitMinutes;
@@ -175,6 +180,7 @@ class HabitStore extends ChangeNotifier {
   AxoSyncFailure? syncFailure;
   int lastAppliedTasks = 0;
   int lastAppliedStatuses = 0;
+  int lastAppliedStrikes = 0;
 
   Duration get playLimitWindow => Duration(minutes: playLimitMinutes);
 
@@ -518,6 +524,7 @@ class HabitStore extends ChangeNotifier {
   Future<void> _loadStrikes() async {
     final snapshot = await strikesRepo.load();
     penaltyPoints = snapshot.penaltyPoints;
+    appliedStrikeCommands = snapshot.appliedCommands;
     final today = todayStamp(now());
     if (snapshot.count > 0 && snapshot.day != null && snapshot.day != today) {
       strikes = 0;
@@ -535,6 +542,7 @@ class HabitStore extends ChangeNotifier {
         count: strikes,
         day: strikeDay,
         penaltyPoints: penaltyPoints,
+        appliedCommands: appliedStrikeCommands,
       ),
     );
   }
@@ -1474,6 +1482,26 @@ class HabitStore extends ChangeNotifier {
 
   Future<void> _loadSync() async {
     sync = await syncRepo.load();
+    _armSyncPoll();
+  }
+
+  /// How often a linked, open app asks the parent for changes. A strike given
+  /// in the parent app should not wait for the next app start.
+  static const syncPollInterval = Duration(minutes: 5);
+
+  void _armSyncPoll() {
+    _syncPollTimer?.cancel();
+    _syncPollTimer = null;
+    if (!_watchClock || !isLinked) return;
+    _syncPollTimer = Timer.periodic(syncPollInterval, (_) {
+      if (!isLinked) {
+        _syncPollTimer?.cancel();
+        _syncPollTimer = null;
+        return;
+      }
+      if (!appInForeground || syncing) return;
+      unawaited(syncNow());
+    });
   }
 
   /// Called with a link request from the OS (QR code) before the child has
@@ -1524,6 +1552,7 @@ class HabitStore extends ChangeNotifier {
       );
       await syncRepo.save(sync);
       pendingConnect = null;
+      _armSyncPoll();
       notifyListeners();
       await _syncOnce();
       return true;
@@ -1554,6 +1583,8 @@ class HabitStore extends ChangeNotifier {
   /// Forgets the device token on this phone. The parent keeps the child's
   /// history until they remove the device on their side.
   Future<void> unlinkDevice() async {
+    _syncPollTimer?.cancel();
+    _syncPollTimer = null;
     _uploadTimer?.cancel();
     _uploadTimer = null;
     _uploadQueued = false;
@@ -1563,6 +1594,7 @@ class HabitStore extends ChangeNotifier {
     syncFailure = null;
     lastAppliedTasks = 0;
     lastAppliedStatuses = 0;
+    lastAppliedStrikes = 0;
     await syncRepo.save(sync);
     notifyListeners();
   }
@@ -1659,6 +1691,11 @@ class HabitStore extends ChangeNotifier {
       final changes = await api.changes(token: token, since: sync.lastSyncedAt);
       lastAppliedTasks = await _applyRemoteTasks(changes.tasks);
       lastAppliedStatuses = await _applyRemoteStatuses(changes.statuses);
+      lastAppliedStrikes = await _applyStrikeCommands(
+        api,
+        token,
+        changes.strikeCommands,
+      );
       await _uploadIfChanged(api, token);
       sync = sync.copyWith(lastSyncedAt: changes.serverTime);
       await syncRepo.save(sync);
@@ -1715,6 +1752,57 @@ class HabitStore extends ChangeNotifier {
     }
     return applied;
   }
+
+  /// A parent's strike decision arrives as a command. Applying it through
+  /// [addStrike] and [clearStrikes] keeps the penalty, the strike day and Axo's
+  /// reaction identical to a strike given on the phone.
+  ///
+  /// Applied ids are remembered before the ack, so a lost ack makes the server
+  /// offer the command again without the strike landing twice.
+  Future<int> _applyStrikeCommands(
+    AxoApi api,
+    String token,
+    List<AxoStrikeCommand> commands,
+  ) async {
+    if (commands.isEmpty) return 0;
+    final acked = <String>[];
+    var applied = 0;
+    for (final command in commands) {
+      if (command.id.isEmpty) continue;
+      if (appliedStrikeCommands.contains(command.id)) {
+        acked.add(command.id);
+        continue;
+      }
+      if (command.isAdd) {
+        await addStrike();
+      } else if (command.isClear) {
+        await clearStrikes();
+      } else {
+        // Unknown action: drop it so it does not come back on every sync.
+        acked.add(command.id);
+        continue;
+      }
+      appliedStrikeCommands = [...appliedStrikeCommands, command.id];
+      if (appliedStrikeCommands.length > _strikeLedgerCap) {
+        appliedStrikeCommands = appliedStrikeCommands.sublist(
+          appliedStrikeCommands.length - _strikeLedgerCap,
+        );
+      }
+      await _persistStrikes();
+      acked.add(command.id);
+      applied += 1;
+    }
+    if (acked.isNotEmpty) {
+      try {
+        await api.ackStrikes(token: token, ids: acked);
+      } on AxoApiException {
+        // The ledger above already stops a second apply; the next sync retries.
+      }
+    }
+    return applied;
+  }
+
+  static const _strikeLedgerCap = 50;
 
   /// Parent decisions only apply to today: earlier days are history, and the
   /// child's own points for them are already settled.

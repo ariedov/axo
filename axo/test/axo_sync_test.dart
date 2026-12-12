@@ -60,6 +60,7 @@ class FakeBackend {
   final claims = <Map<String, dynamic>>[];
   final uploads = <Map<String, dynamic>>[];
   final changeSince = <String?>[];
+  final strikeAcks = <List<String>>[];
 
   static const _json = {'content-type': 'application/json; charset=utf-8'};
 
@@ -103,6 +104,20 @@ class FakeBackend {
                   'taskStatuses': <Object>[],
                 },
           ),
+          200,
+          headers: _json,
+        );
+      case '/api/axo/strikes/applied':
+        if (request.headers['Authorization'] != 'Bearer axo_test') {
+          return http.Response('{"message":"denied"}', 401, headers: _json);
+        }
+        final body = jsonDecode(request.body) as Map<String, dynamic>;
+        final ids = [
+          for (final id in body['ids'] as List? ?? const []) id as String,
+        ];
+        strikeAcks.add(ids);
+        return http.Response(
+          jsonEncode({'applied': ids.length}),
           200,
           headers: _json,
         );
@@ -649,6 +664,105 @@ void main() {
       await store.saveDayHighlight(_today, '');
       await _pastDebounce();
       expect(backend.uploads, hasLength(1), reason: 'unchanged export');
+    });
+  });
+  group('parent strikes', () {
+    HabitStore buildLinked(FakeBackend backend, {int points = 0}) {
+      return buildStore(
+        syncRepo: InMemoryAxoSyncRepository(
+          AxoSyncSnapshot(server: 'https://axo.example.com', deviceId: 'dev1'),
+          'axo_test',
+        ),
+        apiFactory: backend.api,
+        points: points,
+      );
+    }
+
+    Map<String, dynamic> changesWith(List<Map<String, dynamic>> strikes) => {
+      'serverTime': '2026-12-12T08:30:00Z',
+      'tasks': <Object>[],
+      'taskStatuses': <Object>[],
+      'strikes': strikes,
+    };
+
+    test('applies a strike a parent gave in the parent app', () async {
+      final backend = FakeBackend(
+        changes: changesWith([
+          {'id': 'cmd1', 'action': 'add', 'by': 'Тато'},
+        ]),
+      );
+      final store = buildLinked(backend);
+      await store.load();
+
+      final ok = await store.syncNow();
+
+      expect(ok, isTrue);
+      expect(store.strikes, 1);
+      expect(store.strikeDay, _today);
+      expect(store.lastAppliedStrikes, 1);
+      expect(backend.strikeAcks.single, ['cmd1']);
+      final data = backend.uploads.last['data'] as Map<String, dynamic>;
+      expect(data['strikes'], 1);
+    });
+
+    test('forgives the strikes when the parent clears them', () async {
+      final backend = FakeBackend(
+        changes: changesWith([
+          {'id': 'cmd1', 'action': 'add'},
+        ]),
+      );
+      final store = buildLinked(backend);
+      await store.load();
+      await store.syncNow();
+      expect(store.strikes, 1);
+
+      backend.changes = changesWith([
+        {'id': 'cmd2', 'action': 'clear'},
+      ]);
+      await store.syncNow();
+
+      expect(store.strikes, 0);
+      expect(backend.strikeAcks.last, ['cmd2']);
+    });
+
+    test('does not apply the same strike twice when the ack is lost', () async {
+      final backend = FakeBackend(
+        changes: changesWith([
+          {'id': 'cmd1', 'action': 'add'},
+        ]),
+      );
+      final store = buildLinked(backend);
+      await store.load();
+
+      await store.syncNow();
+      // The server hands the same command out again, as it would after a lost
+      // ack; the phone remembers it already applied it.
+      await store.syncNow();
+
+      expect(store.strikes, 1);
+      expect(store.lastAppliedStrikes, 0);
+      expect(backend.strikeAcks, [
+        ['cmd1'],
+        ['cmd1'],
+      ]);
+    });
+
+    test('the third strike costs the penalty points', () async {
+      final backend = FakeBackend(
+        changes: changesWith([
+          {'id': 'cmd1', 'action': 'add'},
+          {'id': 'cmd2', 'action': 'add'},
+          {'id': 'cmd3', 'action': 'add'},
+        ]),
+      );
+      final store = buildLinked(backend, points: 20);
+      await store.load();
+
+      await store.syncNow();
+
+      expect(store.strikes, AppConfig.strikesToPenalty);
+      expect(store.totalPoints, 20 - AppConfig.defaultPenaltyPoints);
+      expect(store.lastAppliedStrikes, 3);
     });
   });
 }

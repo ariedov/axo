@@ -17,6 +17,7 @@ type changesResponse struct {
 	Tasks      []map[string]any `json:"tasks"`
 	Statuses   []map[string]any `json:"taskStatuses"`
 	Days       []map[string]any `json:"days"`
+	Strikes    []map[string]any `json:"strikes"`
 	State      map[string]any   `json:"state,omitempty"`
 }
 
@@ -54,12 +55,19 @@ func (s *Server) handleChanges(e *core.RequestEvent) error {
 		return e.InternalServerError("could not read changes", map[string]any{"reason": err.Error()})
 	}
 
+	strikeFilter := "device = {:device} && appliedAt = \"\""
+	commands, err := s.app.FindRecordsByFilter("strike_commands", strikeFilter, "created", 0, 0, dbx.Params{"device": device.Id})
+	if err != nil {
+		return e.InternalServerError("could not read strike commands", map[string]any{"reason": err.Error()})
+	}
+
 	response := changesResponse{
 		ServerTime: time.Now().UTC().Format(time.RFC3339),
 		Since:      since.Format(time.RFC3339),
 		Tasks:      exports(tasks),
 		Statuses:   exports(statuses),
 		Days:       exports(days),
+		Strikes:    exports(commands),
 	}
 	if state, err := s.app.FindFirstRecordByData("device_state", "device", device.Id); err == nil {
 		response.State = state.PublicExport()

@@ -7,25 +7,37 @@ class StrikeSnapshot {
     this.count = 0,
     this.day,
     this.penaltyPoints = AppConfig.defaultPenaltyPoints,
+    this.appliedCommands = const [],
   });
 
   final int count;
   final String? day;
   final int penaltyPoints;
 
+  /// Parent strike commands already applied here, so a failed ack cannot make
+  /// the same strike land twice on the next sync. Oldest first.
+  final List<String> appliedCommands;
+
   Map<String, dynamic> toJson() => {
     'count': count,
     'day': day,
     'penaltyPoints': penaltyPoints,
+    'appliedCommands': appliedCommands,
   };
 
   factory StrikeSnapshot.fromJson(Map<String, dynamic> json) {
+    final applied = json['appliedCommands'];
     return StrikeSnapshot(
       count: (json['count'] as num?)?.toInt() ?? 0,
       day: json['day'] as String?,
       penaltyPoints:
           (json['penaltyPoints'] as num?)?.toInt() ??
           AppConfig.defaultPenaltyPoints,
+      appliedCommands: [
+        if (applied is List)
+          for (final value in applied)
+            if (value is String && value.isNotEmpty) value,
+      ],
     );
   }
 }

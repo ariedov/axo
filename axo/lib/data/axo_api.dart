@@ -121,16 +121,46 @@ class AxoRemoteStatus {
   }
 }
 
+/// A strike a parent gave (or forgave) in the parent app, waiting to be
+/// applied here. The phone applies it through its own strike code, so the
+/// penalty and Axo's reaction stay the same as a strike given on the device.
+class AxoStrikeCommand {
+  const AxoStrikeCommand({
+    required this.id,
+    required this.action,
+    this.by = '',
+  });
+
+  final String id;
+
+  /// `add` gives a strike, `clear` forgives the current ones.
+  final String action;
+  final String by;
+
+  bool get isAdd => action == 'add';
+  bool get isClear => action == 'clear';
+
+  factory AxoStrikeCommand.fromJson(Map<String, dynamic> json) {
+    return AxoStrikeCommand(
+      id: json['id'] as String? ?? '',
+      action: json['action'] as String? ?? '',
+      by: json['by'] as String? ?? '',
+    );
+  }
+}
+
 class AxoChanges {
   const AxoChanges({
     required this.serverTime,
     this.tasks = const [],
     this.statuses = const [],
+    this.strikeCommands = const [],
   });
 
   final DateTime serverTime;
   final List<AxoRemoteTask> tasks;
   final List<AxoRemoteStatus> statuses;
+  final List<AxoStrikeCommand> strikeCommands;
 }
 
 class AxoUploadSummary {
@@ -216,6 +246,7 @@ class AxoApi {
     final json = await _get('/api/axo/changes$query', token: token);
     final tasks = json['tasks'];
     final statuses = json['taskStatuses'];
+    final strikes = json['strikes'];
     return AxoChanges(
       serverTime: _tryDate(json['serverTime']) ?? DateTime.now().toUtc(),
       tasks: [
@@ -228,7 +259,27 @@ class AxoApi {
           for (final row in statuses)
             if (row is Map<String, dynamic>) AxoRemoteStatus.fromJson(row),
       ],
+      strikeCommands: [
+        if (strikes is List)
+          for (final row in strikes)
+            if (row is Map<String, dynamic>) AxoStrikeCommand.fromJson(row),
+      ],
     );
+  }
+
+  /// Tells the server the given strike commands are applied, so they are not
+  /// handed out again. Returns how many it marked.
+  Future<int> ackStrikes({
+    required String token,
+    required List<String> ids,
+  }) async {
+    if (ids.isEmpty) return 0;
+    final json = await _post(
+      '/api/axo/strikes/applied',
+      {'ids': ids},
+      token: token,
+    );
+    return (json['applied'] as num?)?.toInt() ?? 0;
   }
 
   void close() {

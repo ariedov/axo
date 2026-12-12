@@ -1,6 +1,8 @@
 package server_test
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"net/http"
 	"strings"
 	"testing"
@@ -20,6 +22,8 @@ type fixture struct {
 	parents  map[string]*core.Record
 	tokens   map[string]string
 	devices  map[string]*core.Record
+	// kidTokens are the plain device tokens behind each device's tokenHash.
+	kidTokens map[string]string
 }
 
 func newFixture(t *testing.T) *fixture {
@@ -38,11 +42,12 @@ func newFixture(t *testing.T) *fixture {
 	})
 
 	f := &fixture{
-		app:      app,
-		families: map[string]*core.Record{},
-		parents:  map[string]*core.Record{},
-		tokens:   map[string]string{},
-		devices:  map[string]*core.Record{},
+		app:       app,
+		families:  map[string]*core.Record{},
+		parents:   map[string]*core.Record{},
+		tokens:    map[string]string{},
+		devices:   map[string]*core.Record{},
+		kidTokens: map[string]string{},
 	}
 
 	for _, key := range []string{"a", "b"} {
@@ -60,12 +65,14 @@ func newFixture(t *testing.T) *fixture {
 		}
 		f.tokens[key] = token
 
+		f.kidTokens[key] = "axo_kid_" + key
+		sum := sha256.Sum256([]byte(f.kidTokens[key]))
 		f.devices[key] = f.create(t, "devices", map[string]any{
 			"user":      f.parents[key].Id,
 			"family":    f.families[key].Id,
 			"name":      "child " + key,
 			"platform":  "android",
-			"tokenHash": "hash-" + key,
+			"tokenHash": hex.EncodeToString(sum[:]),
 		})
 		f.create(t, "device_state", map[string]any{
 			"device": f.devices[key].Id,
@@ -113,6 +120,11 @@ func (f *fixture) collection(t *testing.T, name string) *core.Collection {
 		t.Fatalf("collection %s: %v", name, err)
 	}
 	return collection
+}
+
+// kidAuth is what the child's own app sends: its device token, never a parent.
+func (f *fixture) kidAuth(key string) map[string]string {
+	return map[string]string{"Authorization": "Bearer " + f.kidTokens[key]}
 }
 
 func (f *fixture) auth(key string) map[string]string {

@@ -112,7 +112,8 @@ Authorization: Bearer axo_9f2…
 ```
 
 Returns `tasks`, `taskStatuses` and `days` rows updated after `since` (all rows
-when `since` is omitted), plus `serverTime` and the current `state`. Apply those
+when `since` is omitted), the child's `strikes` commands that are still pending,
+plus `serverTime` and the current `state`. Apply those
 before exporting, otherwise a stale export can undo a verification the parent
 made in the last few minutes. The server already protects parent edits newer
 than the upload's `exportedAt`, but the task list itself should be applied
@@ -166,6 +167,47 @@ If the child has not uploaded today yet there is no status row; create one with
 Remove a task: `PATCH /api/collections/tasks/records/<id>` with
 `{"archived": true}` (keeps history).
 
+### Strikes
+
+A strike travels to the child as a command, like a parent-created task: the
+parent app writes a row, the child's app applies it to its own state (strike
+count, penalty points, Axo's reaction) and acks it. The kid app stays the only
+writer of `device_state`, so an upload can never undo a parent's strike.
+
+Give a strike, or forgive the current ones:
+
+```json
+POST /api/collections/strike_commands/records
+{"device":"<id>","action":"add"}
+{"device":"<id>","action":"clear"}
+```
+
+`action` is `add` or `clear`; `by` is filled from the parent's account when it
+is left out. The row stays pending (`appliedAt` empty) until the child's phone
+picks it up, which is visible in the app within a sync:
+
+```
+GET /api/collections/strike_commands/records?filter=device="<id>"&sort=-created&perPage=20
+```
+
+`appliedAt` set means the child's app has applied it; empty means it is still
+waiting for the phone. Rows are never edited or deleted — the list doubles as
+the strike history. The current count is `device_state.strikes` (threshold
+`strikesToPenalty`, currently 3), the points a full set costs are
+`device_state.penaltyPoints`, and `device_state.strikeDay` is the day of the
+last strike.
+
+Kid side of the same flow: `strikes` in `GET /api/axo/changes` and
+
+```
+POST /api/axo/strikes/applied
+Authorization: Bearer axo_…
+{"ids":["<commandId>"]}
+```
+
+which marks the given commands applied (`{"applied":1}`) so they are not handed
+out twice.
+
 ### Linking flow
 
 1. `POST /api/axo/link/new` (parent auth) → `{"id","code","url","expiresAt"}`.
@@ -188,6 +230,7 @@ Remove a task: `PATCH /api/collections/tasks/records/<id>` with
 | `goals` | `device`, `goalId`, `title`, `cost`, `icon`, `completedOn`, `archived` |
 | `game_plays` | `device`, `gameId`, `at` |
 | `timer_sessions` | `device`, `sessionId`, `reason`, `targetMillis`, `elapsedMillis`, `startedAt`, `endedAt`, `runningSince`, `status` |
+| `strike_commands` | `device`, `action` (`add`/`clear`), `by`, `appliedAt` (empty while pending) |
 | `badges` | `device`, `badgeId`, `earnedOn` |
 | `uploads` | `device`, `exportedAt`, `format`, `appVersion`, `raw` (the file), counts |
 

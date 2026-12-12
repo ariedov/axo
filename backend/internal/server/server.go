@@ -51,6 +51,7 @@ func Register(app core.App, r *router.Router[*core.RequestEvent], publicURL stri
 	api.GET("/device/me", s.handleDeviceMe)
 	api.POST("/upload", s.handleUpload)
 	api.GET("/changes", s.handleChanges)
+	api.POST("/strikes/applied", s.handleStrikeCommandsApplied)
 	r.GET("/link/{code}", s.handleLinkPage)
 
 	// A parent names a child by renaming its device record; the app trims and
@@ -63,6 +64,24 @@ func Register(app core.App, r *router.Router[*core.RequestEvent], publicURL stri
 		e.Record.Set("name", name)
 		return e.Next()
 	}
+	// A parent gives a strike with "add" or forgives with "clear"; anything else
+	// would sit in the child's queue forever.
+	app.OnRecordCreateRequest("strike_commands").BindFunc(func(e *core.RecordRequestEvent) error {
+		action := strings.TrimSpace(e.Record.GetString("action"))
+		if action != "add" && action != "clear" {
+			return e.BadRequestError(`"action" must be "add" or "clear"`, nil)
+		}
+		e.Record.Set("action", action)
+		if strings.TrimSpace(e.Record.GetString("by")) == "" && e.Auth != nil {
+			name := strings.TrimSpace(e.Auth.GetString("name"))
+			if name == "" {
+				name = e.Auth.GetString("email")
+			}
+			e.Record.Set("by", name)
+		}
+		return e.Next()
+	})
+
 	app.OnRecordCreateRequest("devices").BindFunc(validateDeviceName)
 	app.OnRecordUpdateRequest("devices").BindFunc(validateDeviceName)
 
