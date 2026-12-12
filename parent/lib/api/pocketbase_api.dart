@@ -76,6 +76,19 @@ class PocketBaseAxoApi implements AxoApi {
   }
 
   @override
+  Future<ChildDevice> renameDevice({
+    required String deviceId,
+    required String name,
+  }) async {
+    final trimmed = name.trim();
+    if (trimmed.isEmpty) throw const AxoApiException('Enter a name.');
+    final record = await _guard(
+      () => _pb.collection('devices').update(deviceId, body: {'name': trimmed}),
+    );
+    return ChildDevice.fromJson(record.data);
+  }
+
+  @override
   Future<DeviceState?> fetchDeviceState(String deviceId) async {
     final records = await _guard(
       () => _pb

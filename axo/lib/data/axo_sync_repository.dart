@@ -12,6 +12,7 @@ class AxoSyncSnapshot {
     this.deviceName,
     this.lastSyncedAt,
     this.lastUploadedAt,
+    this.lastUploadHash,
   });
 
   /// Backend base URL without a trailing slash, e.g. `https://axo.example.com`.
@@ -24,6 +25,10 @@ class AxoSyncSnapshot {
 
   /// Local time of the newest export this phone sent.
   final DateTime? lastUploadedAt;
+
+  /// Fingerprint of the payload last sent, so an unchanged export is not
+  /// uploaded again.
+  final String? lastUploadHash;
 
   bool get isLinked => server != null && server!.isNotEmpty && deviceId != null;
 
@@ -39,6 +44,7 @@ class AxoSyncSnapshot {
     String? deviceName,
     DateTime? lastSyncedAt,
     DateTime? lastUploadedAt,
+    String? lastUploadHash,
     bool clearLink = false,
   }) {
     if (clearLink) {
@@ -50,6 +56,7 @@ class AxoSyncSnapshot {
       deviceName: deviceName ?? this.deviceName,
       lastSyncedAt: lastSyncedAt ?? this.lastSyncedAt,
       lastUploadedAt: lastUploadedAt ?? this.lastUploadedAt,
+      lastUploadHash: lastUploadHash ?? this.lastUploadHash,
     );
   }
 
@@ -61,6 +68,7 @@ class AxoSyncSnapshot {
       'lastSyncedAt': lastSyncedAt!.toUtc().toIso8601String(),
     if (lastUploadedAt != null)
       'lastUploadedAt': lastUploadedAt!.toUtc().toIso8601String(),
+    if (lastUploadHash != null) 'lastUploadHash': lastUploadHash,
   };
 
   factory AxoSyncSnapshot.fromJson(Map<String, dynamic> json) {
@@ -72,6 +80,7 @@ class AxoSyncSnapshot {
       deviceName: json['deviceName'] as String?,
       lastSyncedAt: date(json['lastSyncedAt']),
       lastUploadedAt: date(json['lastUploadedAt']),
+      lastUploadHash: json['lastUploadHash'] as String?,
     );
   }
 }

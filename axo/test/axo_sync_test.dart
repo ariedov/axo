@@ -449,6 +449,95 @@ void main() {
       expect(syncRepo.snapshot.server, isNull);
     });
 
+    test('uploads a task change right after the debounce', () async {
+      final backend = FakeBackend();
+      final store = buildStore(
+        syncRepo: _linkedRepo(),
+        apiFactory: backend.api,
+        tasks: const [
+          HabitTask(id: 't1', title: 'Прибрати', points: 3, icon: 'star'),
+        ],
+      );
+      await store.load();
+
+      await store.submit('t1');
+      expect(backend.uploads, isEmpty, reason: 'still inside the debounce');
+
+      await _pastDebounce();
+      expect(backend.uploads, hasLength(1));
+      final tasks =
+          backend.uploads.single['data']['taskDays'][_today]['tasks'] as List;
+      expect((tasks.first as Map<String, dynamic>)['status'], 'submitted');
+      store.dispose();
+    });
+
+    test('coalesces a burst of changes into one upload', () async {
+      final backend = FakeBackend();
+      final store = buildStore(
+        syncRepo: _linkedRepo(),
+        apiFactory: backend.api,
+        tasks: const [
+          HabitTask(id: 't1', title: 'Прибрати', points: 3, icon: 'star'),
+          HabitTask(id: 't2', title: 'Читати', points: 4, icon: 'book'),
+        ],
+      );
+      await store.load();
+
+      await store.submit('t1');
+      await store.submit('t2');
+      await store.verify('t1');
+      await _pastDebounce();
+
+      expect(backend.uploads, hasLength(1));
+      final tasks =
+          backend.uploads.single['data']['taskDays'][_today]['tasks'] as List;
+      final statuses = {
+        for (final row in tasks.cast<Map<String, dynamic>>())
+          row['id']: row['status'],
+      };
+      expect(statuses, {'t1': 'verified', 't2': 'submitted'});
+      store.dispose();
+    });
+
+    test('does not re-upload an unchanged export', () async {
+      final backend = FakeBackend();
+      final store = buildStore(
+        syncRepo: _linkedRepo(),
+        apiFactory: backend.api,
+        tasks: const [
+          HabitTask(id: 't1', title: 'Прибрати', points: 3, icon: 'star'),
+        ],
+      );
+      await store.load();
+
+      await store.syncNow();
+      expect(backend.uploads, hasLength(1));
+
+      await store.syncNow();
+      await store.syncNow();
+      expect(backend.uploads, hasLength(1), reason: 'nothing changed');
+      store.dispose();
+    });
+
+    test('unlink drops a pending upload', () async {
+      final backend = FakeBackend();
+      final store = buildStore(
+        syncRepo: _linkedRepo(),
+        apiFactory: backend.api,
+        tasks: const [
+          HabitTask(id: 't1', title: 'Прибрати', points: 3, icon: 'star'),
+        ],
+      );
+      await store.load();
+
+      await store.submit('t1');
+      await store.unlinkDevice();
+      await _pastDebounce();
+
+      expect(backend.uploads, isEmpty);
+      store.dispose();
+    });
+
     test('a deep link waits for the child to confirm it', () async {
       final store = buildStore(syncRepo: InMemoryAxoSyncRepository());
       await store.load();
@@ -465,3 +554,12 @@ void main() {
     });
   });
 }
+
+AxoSyncRepository _linkedRepo() => InMemoryAxoSyncRepository(
+  const AxoSyncSnapshot(server: 'https://axo.example.com', deviceId: 'dev1'),
+  'axo_test',
+);
+
+/// Waits past the upload debounce plus a little slack.
+Future<void> _pastDebounce() =>
+    Future<void>.delayed(HabitStore.defaultSyncDebounce * 2);

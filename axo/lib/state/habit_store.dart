@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/widgets.dart';
 
@@ -56,6 +57,7 @@ class HabitStore extends ChangeNotifier {
     LanguageRepository? languageRepo,
     AxoSyncRepository? syncRepo,
     AxoApi Function(Uri server)? apiFactory,
+    Duration? syncDebounce,
     Locale? deviceLocale,
     this.celebrateFor = const Duration(seconds: 3),
     DateTime Function()? now,
@@ -76,6 +78,7 @@ class HabitStore extends ChangeNotifier {
        languageRepo = languageRepo ?? InMemoryLanguageRepository(),
        syncRepo = syncRepo ?? InMemoryAxoSyncRepository(),
        apiFactory = apiFactory ?? ((server) => AxoApi(server: server)),
+       syncDebounce = syncDebounce ?? defaultSyncDebounce,
        deviceLocale = deviceLocale ?? const Locale('uk'),
        now = now ?? DateTime.now,
        _watchClock = now == null;
@@ -100,6 +103,12 @@ class HabitStore extends ChangeNotifier {
   final LanguageRepository languageRepo;
   final AxoSyncRepository syncRepo;
   final AxoApi Function(Uri server) apiFactory;
+
+  /// Quiet time after a local change before it is uploaded: rapid taps on
+  /// several tasks collapse into one request.
+  static const defaultSyncDebounce = Duration(milliseconds: 300);
+  final Duration syncDebounce;
+
   Locale deviceLocale;
   final Duration celebrateFor;
   final DateTime Function() now;
@@ -108,6 +117,8 @@ class HabitStore extends ChangeNotifier {
   String? _loadedDay;
   Future<void>? _ensureTodayFuture;
   Timer? _dayTimer;
+  Timer? _uploadTimer;
+  bool _uploadQueued = false;
 
   int totalPoints = 0;
   List<HabitTask> tasks = const [];
@@ -397,6 +408,7 @@ class HabitStore extends ChangeNotifier {
     if (applied == 0) return 0;
     totalPoints = await pointsRepo.setTotal(clamped);
     notifyListeners();
+    _scheduleUpload();
     return applied;
   }
 
@@ -410,6 +422,7 @@ class HabitStore extends ChangeNotifier {
       await _persistStrikes();
       await _recordAxo(AxoAction.strike);
       notifyListeners();
+      _scheduleUpload();
       return (applied: 0, penaltyHit: false);
     }
     final applied = await adjustPoints(-penaltyPoints);
@@ -418,6 +431,7 @@ class HabitStore extends ChangeNotifier {
     await _persistStrikes();
     await _recordAxo(AxoAction.strike);
     notifyListeners();
+    _scheduleUpload();
     return (applied: applied, penaltyHit: true);
   }
 
@@ -426,6 +440,7 @@ class HabitStore extends ChangeNotifier {
     strikes = 0;
     await _persistStrikes();
     notifyListeners();
+    _scheduleUpload();
   }
 
   Future<void> setPenaltyPoints(int amount) async {
@@ -1075,6 +1090,7 @@ class HabitStore extends ChangeNotifier {
     await _syncTodayHistory();
     await _syncEveningReminder();
     notifyListeners();
+    _scheduleUpload();
   }
 
   Future<void> deleteTask(String taskId) async {
@@ -1087,6 +1103,7 @@ class HabitStore extends ChangeNotifier {
     await _syncTodayHistory();
     await _syncEveningReminder();
     notifyListeners();
+    _scheduleUpload();
   }
 
   Future<void> reorderTasks(int oldIndex, int newIndex) async {
@@ -1159,6 +1176,7 @@ class HabitStore extends ChangeNotifier {
     }
     await _persistGoals();
     notifyListeners();
+    _scheduleUpload();
   }
 
   Future<void> deleteGoal(String goalId) async {
@@ -1168,6 +1186,7 @@ class HabitStore extends ChangeNotifier {
     ];
     await _persistGoals();
     notifyListeners();
+    _scheduleUpload();
   }
 
   Future<void> reorderGoals(int oldIndex, int newIndex) async {
@@ -1200,6 +1219,7 @@ class HabitStore extends ChangeNotifier {
           item,
     ];
     await _persistGoals();
+    _scheduleUpload();
     if (celebrate && celebrateFor > Duration.zero) {
       celebrating = true;
       notifyListeners();
@@ -1526,6 +1546,9 @@ class HabitStore extends ChangeNotifier {
   /// Forgets the device token on this phone. The parent keeps the child's
   /// history until they remove the device on their side.
   Future<void> unlinkDevice() async {
+    _uploadTimer?.cancel();
+    _uploadTimer = null;
+    _uploadQueued = false;
     await syncRepo.writeToken(null);
     sync = const AxoSyncSnapshot();
     pendingConnect = null;
@@ -1543,6 +1566,79 @@ class HabitStore extends ChangeNotifier {
     return now().difference(last) < const Duration(minutes: 5);
   }
 
+  /// Sends the current state soon after a local change, coalescing bursts.
+  void _scheduleUpload() {
+    if (!isLinked) return;
+    _uploadTimer?.cancel();
+    _uploadTimer = Timer(syncDebounce, () {
+      _uploadTimer = null;
+      unawaited(_flushUpload());
+    });
+  }
+
+  /// Upload-only pass used by [_scheduleUpload]: no pull, no spinner.
+  Future<void> _flushUpload() async {
+    if (!isLinked) return;
+    if (syncing) {
+      _uploadQueued = true;
+      return;
+    }
+    final server = sync.serverUri;
+    final token = await syncRepo.readToken();
+    if (server == null || token == null || token.isEmpty) return;
+    syncing = true;
+    final api = apiFactory(server);
+    try {
+      await _uploadIfChanged(api, token);
+      syncFailure = null;
+    } on AxoApiException catch (error) {
+      syncFailure = AxoSyncFailure.from(error);
+      notifyListeners();
+    } finally {
+      api.close();
+      syncing = false;
+      if (_uploadQueued) {
+        _uploadQueued = false;
+        _scheduleUpload();
+      }
+    }
+  }
+
+  /// Uploads the export unless it is identical to the last one sent, so an
+  /// idle phone does not re-send history the parent already has.
+  Future<void> _uploadIfChanged(AxoApi api, String token) async {
+    final export = exportBackup();
+    final hash = _exportHash(export);
+    if (hash == sync.lastUploadHash) return;
+    await api.upload(token: token, body: export.encode());
+    sync = sync.copyWith(
+      lastUploadedAt: export.exportedAt.toLocal(),
+      lastUploadHash: hash,
+    );
+    await syncRepo.save(sync);
+    notifyListeners();
+  }
+
+  /// Stable fingerprint of the export payload, ignoring `exportedAt` so a
+  /// timestamp alone never triggers an upload.
+  static String _exportHash(BackupSnapshot export) {
+    final payload = jsonEncode(export.toJson()['data']);
+    var a = 0x811c9dc5;
+    var b = 0x9e3779b9;
+    for (final byte in utf8.encode(payload)) {
+      a = ((a << 5) - a + byte) & 0xFFFFFFFF;
+      b = ((b << 7) - b + byte) & 0xFFFFFFFF;
+    }
+    return '${a.toRadixString(16)}-${b.toRadixString(16)}';
+  }
+
+  @override
+  void dispose() {
+    _uploadTimer?.cancel();
+    _dayTimer?.cancel();
+    super.dispose();
+  }
+
   Future<bool> _syncOnce() async {
     final server = sync.serverUri;
     final token = await syncRepo.readToken();
@@ -1555,12 +1651,8 @@ class HabitStore extends ChangeNotifier {
       final changes = await api.changes(token: token, since: sync.lastSyncedAt);
       lastAppliedTasks = await _applyRemoteTasks(changes.tasks);
       lastAppliedStatuses = await _applyRemoteStatuses(changes.statuses);
-      final export = exportBackup();
-      await api.upload(token: token, body: export.encode());
-      sync = sync.copyWith(
-        lastSyncedAt: changes.serverTime,
-        lastUploadedAt: export.exportedAt.toLocal(),
-      );
+      await _uploadIfChanged(api, token);
+      sync = sync.copyWith(lastSyncedAt: changes.serverTime);
       await syncRepo.save(sync);
       syncFailure = null;
       return true;
@@ -1905,6 +1997,7 @@ class HabitStore extends ChangeNotifier {
       await _syncTodayHistory();
       await _syncEveningReminder();
       notifyListeners();
+      _scheduleUpload();
       return;
     }
     final snapshot = days[day];
@@ -1920,5 +2013,6 @@ class HabitStore extends ChangeNotifier {
     await taskRepo.save(updated);
     await _recordSnapshot(updated);
     notifyListeners();
+    _scheduleUpload();
   }
 }

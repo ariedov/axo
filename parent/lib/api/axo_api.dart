@@ -29,6 +29,15 @@ abstract class AxoApi {
   /// Every child of the signed-in parent's family (never another family's).
   Future<List<ChildDevice>> fetchDevices();
 
+  /// Renames one child of this parent's family.
+  ///
+  /// The name is what the parent app shows everywhere — the kid app's own
+  /// report is usually just "Axo". Blank names are refused before the call.
+  Future<ChildDevice> renameDevice({
+    required String deviceId,
+    required String name,
+  });
+
   Future<DeviceState?> fetchDeviceState(String deviceId);
 
   Future<List<AxoTask>> fetchTasks(String deviceId);

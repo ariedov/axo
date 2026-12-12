@@ -69,6 +69,31 @@ class FakeAxoApi implements AxoApi {
   @override
   Future<List<ChildDevice>> fetchDevices() async => devices;
 
+  /// Names the fake hands out for a rename, and the last call received.
+  String? renamedTo;
+  String? renamedDeviceId;
+
+  @override
+  Future<ChildDevice> renameDevice({
+    required String deviceId,
+    required String name,
+  }) async {
+    final trimmed = name.trim();
+    if (trimmed.isEmpty) throw const AxoApiException('Enter a name.');
+    renamedDeviceId = deviceId;
+    renamedTo = trimmed;
+    final device = devices.firstWhere(
+      (device) => device.id == deviceId,
+      orElse: () => ChildDevice(id: deviceId, name: trimmed),
+    );
+    final renamed = device.copyWith(name: trimmed);
+    devices = [
+      for (final existing in devices)
+        if (existing.id == deviceId) renamed else existing,
+    ];
+    return renamed;
+  }
+
   @override
   Future<DeviceState?> fetchDeviceState(String deviceId) async =>
       states[deviceId];

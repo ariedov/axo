@@ -24,6 +24,7 @@ class ChildScreen extends StatefulWidget {
 
 class _ChildScreenState extends State<ChildScreen> {
   final String _today = dayKey(DateTime.now());
+  late ChildDevice _device = widget.device;
   bool _loading = true;
   String? _error;
   DeviceState? _state;
@@ -41,10 +42,10 @@ class _ChildScreenState extends State<ChildScreen> {
     setState(() => _error = null);
     try {
       final results = await Future.wait([
-        widget.api.fetchDeviceState(widget.device.id),
-        widget.api.fetchTasks(widget.device.id),
-        widget.api.fetchStatuses(widget.device.id, _today),
-        widget.api.fetchDays(widget.device.id),
+        widget.api.fetchDeviceState(_device.id),
+        widget.api.fetchTasks(_device.id),
+        widget.api.fetchStatuses(_device.id, _today),
+        widget.api.fetchDays(_device.id),
       ]);
       if (!mounted) return;
       setState(() {
@@ -64,7 +65,7 @@ class _ChildScreenState extends State<ChildScreen> {
       if (!mounted) return;
       setState(() {
         _loading = false;
-        _error = S.loadChildFailed(widget.device.name, error);
+        _error = S.loadChildFailed(_device.name, error);
       });
     }
   }
@@ -102,7 +103,7 @@ class _ChildScreenState extends State<ChildScreen> {
               status: status,
             )
           : await widget.api.createStatus(
-              deviceId: widget.device.id,
+              deviceId: _device.id,
               row: row,
               status: status,
             );
@@ -193,12 +194,38 @@ class _ChildScreenState extends State<ChildScreen> {
       MaterialPageRoute(
         builder: (_) => TaskEditorScreen(
           api: widget.api,
-          deviceId: widget.device.id,
+          deviceId: _device.id,
           task: task,
         ),
       ),
     );
     if (changed == true) await _load();
+  }
+
+  /// The kid app reports itself as "Axo", so the parent gets to name the child
+  /// however the household calls them.
+  Future<void> _rename() async {
+    final name = await showDialog<String>(
+      context: context,
+      builder: (context) => _RenameDialog(initial: _device.name),
+    );
+    if (name == null || !mounted) return;
+    if (name == _device.name) return;
+    try {
+      final renamed = await widget.api.renameDevice(
+        deviceId: _device.id,
+        name: name,
+      );
+      if (!mounted) return;
+      setState(() => _device = renamed);
+      showInfoSnack(context, S.renamed(renamed.name));
+    } on AxoApiException catch (error) {
+      if (!mounted) return;
+      showErrorSnack(context, error);
+    } catch (error) {
+      if (!mounted) return;
+      showErrorSnack(context, S.renameFailed(error));
+    }
   }
 
   Future<void> _addTask() async {
@@ -207,7 +234,7 @@ class _ChildScreenState extends State<ChildScreen> {
       MaterialPageRoute(
         builder: (_) => TaskEditorScreen(
           api: widget.api,
-          deviceId: widget.device.id,
+          deviceId: _device.id,
           defaultDay: _today,
         ),
       ),
@@ -228,8 +255,14 @@ class _ChildScreenState extends State<ChildScreen> {
     ];
     return Scaffold(
       appBar: AppBar(
-        title: Text(widget.device.name),
+        title: Text(_device.name),
         actions: [
+          IconButton(
+            key: const Key('rename-child'),
+            tooltip: S.renameChild,
+            onPressed: _rename,
+            icon: const Icon(Icons.drive_file_rename_outline_rounded),
+          ),
           IconButton(
             key: const Key('add-task'),
             tooltip: S.addTask,
@@ -244,7 +277,7 @@ class _ChildScreenState extends State<ChildScreen> {
           padding: const EdgeInsets.fromLTRB(16, 4, 16, 32),
           children: [
             _Header(
-              device: widget.device,
+              device: _device,
               state: _state,
               today: _days.where((day) => day.day == _today).firstOrNull,
             ),
@@ -510,6 +543,83 @@ class _HeaderPill extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// Asks for the household's name for one child.
+class _RenameDialog extends StatefulWidget {
+  const _RenameDialog({required this.initial});
+
+  final String initial;
+
+  @override
+  State<_RenameDialog> createState() => _RenameDialogState();
+}
+
+class _RenameDialogState extends State<_RenameDialog> {
+  late final TextEditingController _controller = TextEditingController(
+    text: widget.initial,
+  );
+  String? _error;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final name = _controller.text.trim();
+    if (name.isEmpty) {
+      setState(() => _error = S.nameRequired);
+      return;
+    }
+    if (name.length > 60) {
+      setState(() => _error = S.nameTooLong);
+      return;
+    }
+    Navigator.of(context).pop(name);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text(S.renameChild),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            S.renameChildBody,
+            style: const TextStyle(fontSize: 13, color: AxoColors.muted),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            key: const Key('child-name-field'),
+            controller: _controller,
+            autofocus: true,
+            textInputAction: TextInputAction.done,
+            maxLength: 60,
+            decoration: InputDecoration(
+              labelText: S.childName,
+              errorText: _error,
+              counterText: '',
+            ),
+            onChanged: (_) {
+              if (_error != null) setState(() => _error = null);
+            },
+            onSubmitted: (_) => _submit(),
+          ),
+        ],
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text(S.cancel),
+        ),
+        FilledButton(onPressed: _submit, child: Text(S.save)),
+      ],
     );
   }
 }

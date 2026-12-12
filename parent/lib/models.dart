@@ -40,6 +40,14 @@ class ChildDevice {
     lastUploadAt: parseServerDate(json['lastUploadAt']),
   );
 
+  ChildDevice copyWith({String? name}) => ChildDevice(
+    id: id,
+    name: name ?? this.name,
+    platform: platform,
+    appVersion: appVersion,
+    lastUploadAt: lastUploadAt,
+  );
+
   String get platformLabel => switch (platform) {
     'android' => 'Android',
     'ios' => 'iOS',

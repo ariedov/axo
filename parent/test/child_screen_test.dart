@@ -26,10 +26,10 @@ AxoTask _task(
   );
 }
 
-Widget _wrap(FakeAxoApi api) {
+Widget _wrap(FakeAxoApi api, {ChildDevice device = _device}) {
   return MaterialApp(
     theme: buildAxoTheme(),
-    home: ChildScreen(api: api, device: _device),
+    home: ChildScreen(api: api, device: device),
   );
 }
 
@@ -189,5 +189,58 @@ void main() {
     expect(find.text('Only today'), findsOneWidget);
     expect(find.text('Yesterday only'), findsNothing);
     expect(find.text('Other weekday'), findsNothing);
+  });
+
+  testWidgets('a parent can rename the child the kid app calls Axo', (
+    tester,
+  ) async {
+    final api = FakeAxoApi(
+      devices: const [
+        ChildDevice(id: 'dev1', name: 'Axo', platform: 'android'),
+      ],
+    );
+
+    await tester.pumpWidget(
+      _wrap(api, device: const ChildDevice(id: 'dev1', name: 'Axo')),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Axo'), findsWidgets);
+
+    await tester.tap(find.byKey(const Key('rename-child')));
+    await tester.pumpAndSettle();
+    expect(find.text('Rename this child'), findsOneWidget);
+
+    await tester.enterText(find.byKey(const Key('child-name-field')), 'Mia');
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+
+    expect(api.renamedDeviceId, 'dev1');
+    expect(api.renamedTo, 'Mia');
+    expect(find.text('Mia'), findsWidgets);
+    expect(find.text('Axo'), findsNothing);
+  });
+
+  testWidgets('an empty name is refused before it reaches the server', (
+    tester,
+  ) async {
+    final api = FakeAxoApi(
+      devices: const [
+        ChildDevice(id: 'dev1', name: 'Axo', platform: 'android'),
+      ],
+    );
+
+    await tester.pumpWidget(
+      _wrap(api, device: const ChildDevice(id: 'dev1', name: 'Axo')),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('rename-child')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('child-name-field')), '   ');
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Enter a name.'), findsOneWidget);
+    expect(api.renamedTo, isNull);
   });
 }

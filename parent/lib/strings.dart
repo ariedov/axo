@@ -115,6 +115,24 @@ class S {
       _t('Сьогодні немає додаткових завдань.', 'No optional tasks today.');
   static String get last7Days => _t('Останні 7 днів', 'Last 7 days');
   static String get addTask => _t('Додати завдання', 'Add a task');
+  static String get renameChild =>
+      _t('Перейменувати дитину', 'Rename this child');
+  static String get renameChildBody => _t(
+    'Так дитина називатиметься в цьому застосунку.',
+    'This is the name shown for this child in the app.',
+  );
+  static String get childName => _t('Ім’я', 'Name');
+  static String get nameRequired => _t('Введіть ім’я.', 'Enter a name.');
+  static String get nameTooLong => _t(
+    'Ім’я задовге — до 60 символів.',
+    'That name is too long — 60 characters at most.',
+  );
+  static String renamed(String name) =>
+      _t('Тепер це «$name».', 'Renamed to $name.');
+  static String renameFailed(Object error) => _t(
+    'Не вдалося перейменувати: $error',
+    'Could not rename the child: $error',
+  );
   static String get markVerified => _t('Позначити виконаним', 'Mark verified');
   static String get markReady => _t('Позначити готовим', 'Mark ready');
   static String get backToPending =>
@@ -214,6 +232,7 @@ class S {
     'Якщо нічого не вибрано — щодня.',
     'Nothing selected means every day.',
   );
+  static String get save => _t('Зберегти', 'Save');
   static String get saveChanges => _t('Зберегти зміни', 'Save changes');
   static String get addTaskSave => _t('Додати завдання', 'Add task');
   static String saveTaskFailed(Object error) => _t(
