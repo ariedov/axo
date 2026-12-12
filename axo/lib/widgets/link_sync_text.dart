@@ -7,7 +7,6 @@ String syncFailureText(AxoSyncFailure? failure) {
   return switch (failure) {
     null => '',
     AxoSyncFailure.notLinked => S.linkNotConnected,
-    AxoSyncFailure.noServer => S.linkNeedServer,
     AxoSyncFailure.network => S.linkNoNetwork,
     AxoSyncFailure.unauthorized => S.linkUnauthorized,
     AxoSyncFailure.codeNotFound => S.linkBadCode,

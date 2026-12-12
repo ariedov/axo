@@ -526,8 +526,8 @@ class S {
       _t('Підтверджувати завдання здалеку', 'Approve tasks from a distance');
   static String get linkNotConnected => _t('Не підключено', 'Not linked');
   static String get linkHint => _t(
-    'Відкрийте батьківський додаток, покажіть QR-код і відскануйте його цим телефоном. Або введіть код із QR-коду вручну. Після цього дані Аксо надсилатимуться на ваш власний сервер.',
-    'Open the parent app, show the QR code and scan it with this phone. Or type the code from the QR by hand. After that Axo data is sent to your own server.',
+    'Відкрийте батьківський додаток, покажіть QR-код і відскануйте його цим телефоном. Або введіть код із QR-коду — самого коду достатньо. Після цього дані Аксо надсилатимуться на ваш власний сервер.',
+    'Open the parent app, show the QR code and scan it with this phone. Or type the code from the QR — the code alone is enough. After that Axo data is sent to your own server.',
   );
   static String get linkCodeLabel => _t('Код або посилання', 'Code or link');
   static String get linkConnect => _t('Підключити', 'Connect');
@@ -550,10 +550,6 @@ class S {
     'Axo data will stop going to the server until this phone is linked again. The history on the server stays.',
   );
   static String get linkUnlinked => _t('Телефон від’єднано', 'Phone unlinked');
-  static String get linkNeedServer => _t(
-    'Відскануйте QR-код або вставте повне посилання — у самому коді немає адреси сервера.',
-    'Scan the QR code or paste the whole link — the code alone does not name the server.',
-  );
   static String get linkBadCode => _t(
     'Код не підходить або вже використаний',
     'The code is wrong or already used',

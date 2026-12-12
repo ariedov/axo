@@ -42,10 +42,6 @@ class _ParentLinkSectionState extends State<ParentLinkSection> {
       setState(() => _error = S.linkBadCode);
       return;
     }
-    if (!request.hasServer && store.sync.serverUri == null) {
-      setState(() => _error = S.linkNeedServer);
-      return;
-    }
     setState(() => _error = null);
     final ok = await store.connectDevice(request);
     if (!mounted) return;

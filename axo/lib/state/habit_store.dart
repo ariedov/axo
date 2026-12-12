@@ -1464,12 +1464,11 @@ class HabitStore extends ChangeNotifier {
   /// Claims [request]'s code, keeps the device token, then sends the first
   /// export. A failed first upload does not undo the link.
   Future<bool> connectDevice(AxoLinkRequest request, {String? name}) async {
-    final server = request.server ?? sync.serverUri;
-    if (server == null) {
-      syncFailure = AxoSyncFailure.noServer;
-      notifyListeners();
-      return false;
-    }
+    // A bare code is enough: use the server in the input, else the one already
+    // stored, else the app default. The backend echoes its own URL on claim,
+    // so a wrong guess is corrected by the server's answer.
+    final server =
+        request.server ?? sync.serverUri ?? AppConfig.defaultServerUri;
     if (syncing) return false;
     syncing = true;
     syncFailure = null;

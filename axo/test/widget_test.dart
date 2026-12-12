@@ -3,9 +3,13 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+
 import 'package:app/config.dart';
 import 'package:app/data/achievements.dart';
 import 'package:app/data/app_language.dart';
+import 'package:app/data/axo_api.dart';
 import 'package:app/data/axo_state.dart';
 import 'package:app/data/axo_sync_repository.dart';
 import 'package:app/data/badges.dart';
@@ -99,6 +103,7 @@ HabitStore testStore({
   AppLanguage? language,
   Locale? deviceLocale,
   AxoSyncRepository? syncRepo,
+  AxoApi Function(Uri server)? apiFactory,
 }) {
   return HabitStore(
     pointsRepo: pointsRepo ?? InMemoryPointsRepository(points),
@@ -161,6 +166,7 @@ HabitStore testStore({
     reminders: reminders,
     languageRepo: InMemoryLanguageRepository(language?.code),
     syncRepo: syncRepo,
+    apiFactory: apiFactory,
     deviceLocale: deviceLocale,
     celebrateFor: Duration.zero,
     now: now ?? DateTime.now,
@@ -6796,6 +6802,63 @@ void main() {
     expect(find.byKey(const Key('sync-code-field')), findsOneWidget);
     expect(find.byKey(const Key('sync-connect')), findsOneWidget);
     expect(find.byKey(const Key('sync-send')), findsNothing);
+  });
+
+  testWidgets('typing only the code links the phone to the default server', (
+    tester,
+  ) async {
+    final claims = <Map<String, dynamic>>[];
+    final client = MockClient((request) async {
+      const json = {'content-type': 'application/json; charset=utf-8'};
+      switch (request.url.path) {
+        case '/api/axo/link/claim':
+          claims.add(jsonDecode(request.body) as Map<String, dynamic>);
+          return http.Response(
+            jsonEncode({
+              'deviceId': 'dev1',
+              'deviceName': 'Axo',
+              'token': 'axo_test',
+              'server': request.url.origin,
+            }),
+            200,
+            headers: json,
+          );
+        case '/api/axo/upload':
+          return http.Response(
+            '{"days":1,"tasks":0,"statuses":0}',
+            200,
+            headers: json,
+          );
+        default:
+          return http.Response('{"message":"nope"}', 404, headers: json);
+      }
+    });
+    final store = testStore(
+      syncRepo: InMemoryAxoSyncRepository(),
+      apiFactory: (server) => AxoApi(server: server, client: client),
+    );
+    await store.load();
+    tester.view.physicalSize = const Size(900, 2400);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await pumpParentSettings(tester, store);
+    await openParentSetting(tester, const Key('settings-parent-link'));
+
+    await tester.enterText(
+      find.byKey(const Key('sync-code-field')),
+      'ABCD1234',
+    );
+    await tester.tap(find.byKey(const Key('sync-connect')));
+    await tester.pumpAndSettle();
+
+    expect(claims, hasLength(1));
+    expect(claims.single['code'], 'ABCD1234');
+    expect(store.isLinked, isTrue);
+    expect(store.sync.serverUri, AppConfig.defaultServerUri);
+    expect(find.text(AppConfig.defaultServerUri.authority), findsOneWidget);
+    expect(find.byKey(const Key('sync-send')), findsOneWidget);
   });
 
   testWidgets('linked parent settings show the server and send button', (

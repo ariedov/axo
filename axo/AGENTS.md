@@ -44,7 +44,7 @@ Reminders are local-only (no push server). Evening leftovers ping required pendi
 
 ## Parent link
 
-Opt-in and off by default. A parent shows a QR in the parent companion app; the page redirects to `axo://connect?code=…&server=…`, which the app registers on Android (intent filter) and iOS (`CFBundleURLTypes`). `AxoLinkRequest.tryParse` also accepts `https://<server>/link/<CODE>` and a bare typed code (a bare code cannot name a server, so linking needs an earlier server). `HabitStore.offerConnect()` only parks the request; the child confirms in a dialog in `main.dart` before `connectDevice()` claims it.
+Opt-in and off by default. A parent shows a QR in the parent companion app; the page redirects to `axo://connect?code=…&server=…`, which the app registers on Android (intent filter) and iOS (`CFBundleURLTypes`). `AxoLinkRequest.tryParse` also accepts `https://<server>/link/<CODE>` and a bare typed code. A bare code is enough to link: `connectDevice()` falls back to the stored server, then to `AppConfig.defaultServer` (`--dart-define=AXO_SERVER=…` overrides it), and the claim response's `server` corrects the guess. `HabitStore.offerConnect()` only parks the request; the child confirms in a dialog in `main.dart` before `connectDevice()` claims it.
 
 Parent settings also has its own scanner (`lib/screens/link_scan_screen.dart`, key `sync-scan`), so linking does not depend on the deep link surviving the browser: it reads the same QR text, shows the code and server host, then claims through the same `connectDevice()`. The camera lives in `LinkQrCamera` (`mobile_scanner`) and is injected, so tests pass a fake and never start the platform camera. Frames are read and dropped; only the code and host are kept.
 

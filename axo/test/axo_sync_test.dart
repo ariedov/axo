@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:app/config.dart';
 import 'package:app/data/axo_api.dart';
 import 'package:app/data/axo_link_request.dart';
 import 'package:app/data/axo_sync_repository.dart';
@@ -204,15 +205,39 @@ void main() {
   });
 
   group('HabitStore parent link', () {
-    test('refuses a typed code that does not name a server', () async {
-      final store = buildStore(syncRepo: InMemoryAxoSyncRepository());
+    test('claims a typed code alone against the default server', () async {
+      final backend = FakeBackend();
+      final syncRepo = InMemoryAxoSyncRepository();
+      final store = buildStore(syncRepo: syncRepo, apiFactory: backend.api);
       await store.load();
+
       final ok = await store.connectDevice(
         AxoLinkRequest.tryParse('ABCD1234')!,
       );
-      expect(ok, isFalse);
-      expect(store.syncFailure, AxoSyncFailure.noServer);
-      expect(store.isLinked, isFalse);
+
+      expect(ok, isTrue);
+      expect(store.isLinked, isTrue);
+      expect(store.sync.serverUri, AppConfig.defaultServerUri);
+      expect(backend.uploads, hasLength(1));
+      expect(store.syncFailure, isNull);
+    });
+
+    test('a typed code prefers the server already stored', () async {
+      final backend = FakeBackend();
+      final store = buildStore(
+        syncRepo: InMemoryAxoSyncRepository(
+          const AxoSyncSnapshot(server: 'https://axo.example.com'),
+        ),
+        apiFactory: backend.api,
+      );
+      await store.load();
+
+      final ok = await store.connectDevice(
+        AxoLinkRequest.tryParse('ABCD1234')!,
+      );
+
+      expect(ok, isTrue);
+      expect(store.sync.serverUri, Uri.parse('https://axo.example.com'));
     });
 
     test(

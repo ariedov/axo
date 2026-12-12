@@ -1,6 +1,16 @@
 /// Knobs you will actually want to change.
 class AppConfig {
   static const appName = 'Аксо';
+
+  /// Server a bare link code is claimed against when neither the input nor the
+  /// stored link names one. Override at build time with
+  /// `--dart-define=AXO_SERVER=https://your.server`.
+  static const defaultServer = String.fromEnvironment(
+    'AXO_SERVER',
+    defaultValue: 'https://parent.axo.dleibovych.com',
+  );
+
+  static Uri get defaultServerUri => Uri.parse(defaultServer);
   static const mascotName = 'Аксо';
   static const minPasswordLength = 4;
   static const defaultStartingPoints = 50;

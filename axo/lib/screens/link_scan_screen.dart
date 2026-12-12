@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../config.dart';
 import '../data/axo_link_request.dart';
 import '../state/habit_scope.dart';
 import '../strings.dart';
@@ -54,11 +55,8 @@ class _LinkScanScreenState extends State<LinkScanScreen> {
       return;
     }
     final store = HabitScope.of(context);
-    final server = request.server ?? store.sync.serverUri;
-    if (server == null) {
-      setState(() => _hint = S.linkNeedServer);
-      return;
-    }
+    final server =
+        request.server ?? store.sync.serverUri ?? AppConfig.defaultServerUri;
     setState(() {
       _hint = null;
       _error = null;

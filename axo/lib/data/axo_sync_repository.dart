@@ -175,7 +175,6 @@ class InMemoryAxoSyncRepository implements AxoSyncRepository {
 /// can pick the localized sentence.
 enum AxoSyncFailure {
   notLinked,
-  noServer,
   network,
   unauthorized,
   codeNotFound,
