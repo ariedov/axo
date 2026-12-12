@@ -1,0 +1,442 @@
+import 'dart:convert';
+
+import 'package:app/data/axo_api.dart';
+import 'package:app/data/axo_link_request.dart';
+import 'package:app/data/axo_sync_repository.dart';
+import 'package:app/data/day_history_repository.dart';
+import 'package:app/data/game_plays.dart';
+import 'package:app/data/goal_repository.dart';
+import 'package:app/data/models.dart';
+import 'package:app/data/parent_auth.dart';
+import 'package:app/data/points_repository.dart';
+import 'package:app/data/task_repository.dart';
+import 'package:app/data/today.dart';
+import 'package:app/state/habit_store.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+
+final _now = DateTime(2026, 12, 12, 10, 30);
+final _today = todayStamp(_now);
+
+HabitStore buildStore({
+  AxoSyncRepository? syncRepo,
+  AxoApi Function(Uri server)? apiFactory,
+  List<HabitTask> tasks = const [],
+  int points = 0,
+}) {
+  return HabitStore(
+    pointsRepo: InMemoryPointsRepository(points),
+    taskRepo: InMemoryTaskRepository(
+      TaskSnapshot(day: _today, tasks: tasks),
+      now: () => _now,
+    ),
+    parentAuth: InMemoryParentAuth('4826'),
+    gamePlays: InMemoryGamePlaysRepository(),
+    goalRepo: InMemoryGoalRepository(),
+    historyRepo: InMemoryDayHistoryRepository(const DayHistory()),
+    syncRepo: syncRepo,
+    apiFactory: apiFactory,
+    celebrateFor: Duration.zero,
+    now: () => _now,
+  );
+}
+
+/// Server that records what the kid app sent and answers with canned data.
+class FakeBackend {
+  FakeBackend({
+    this.claimStatus = 200,
+    this.changesStatus = 200,
+    this.uploadStatus = 200,
+    this.changes,
+  });
+
+  int claimStatus;
+  int changesStatus;
+  int uploadStatus;
+  Map<String, dynamic>? changes;
+  final claims = <Map<String, dynamic>>[];
+  final uploads = <Map<String, dynamic>>[];
+  final changeSince = <String?>[];
+
+  static const _json = {'content-type': 'application/json; charset=utf-8'};
+
+  late final http.Client client = MockClient((request) async {
+    switch (request.url.path) {
+      case '/api/axo/link/claim':
+        claims.add(jsonDecode(request.body) as Map<String, dynamic>);
+        if (claimStatus != 200) {
+          return http.Response(
+            '{"message":"not found"}',
+            claimStatus,
+            headers: _json,
+          );
+        }
+        return http.Response(
+          jsonEncode({
+            'deviceId': 'dev1',
+            'deviceName': 'Axo',
+            'token': 'axo_test',
+            'server': request.url.origin,
+          }),
+          200,
+          headers: _json,
+        );
+      case '/api/axo/changes':
+        changeSince.add(request.url.queryParameters['since']);
+        if (request.headers['Authorization'] != 'Bearer axo_test' ||
+            changesStatus != 200) {
+          return http.Response(
+            '{"message":"denied"}',
+            changesStatus,
+            headers: _json,
+          );
+        }
+        return http.Response(
+          jsonEncode(
+            changes ??
+                {
+                  'serverTime': '2026-12-12T08:30:00Z',
+                  'tasks': <Object>[],
+                  'taskStatuses': <Object>[],
+                },
+          ),
+          200,
+          headers: _json,
+        );
+      case '/api/axo/upload':
+        uploads.add(jsonDecode(request.body) as Map<String, dynamic>);
+        if (request.headers['Authorization'] != 'Bearer axo_test' ||
+            uploadStatus != 200) {
+          return http.Response(
+            '{"message":"denied"}',
+            uploadStatus,
+            headers: _json,
+          );
+        }
+        return http.Response(
+          '{"days":1,"tasks":1,"statuses":1}',
+          200,
+          headers: _json,
+        );
+      default:
+        return http.Response('{"message":"nope"}', 404, headers: _json);
+    }
+  });
+
+  AxoApi api(Uri server) => AxoApi(server: server, client: client);
+}
+
+void main() {
+  group('AxoLinkRequest', () {
+    test('reads the deep link the QR page redirects to', () {
+      final request = AxoLinkRequest.tryParse(
+        'axo://connect?code=abcdefghjklm&server=https%3A%2F%2Faxo.example.com',
+      );
+      expect(request, isNotNull);
+      expect(request!.code, 'ABCDEFGHJKLM');
+      expect(request.server.toString(), 'https://axo.example.com');
+    });
+
+    test('reads a path form and the QR page url', () {
+      final path = AxoLinkRequest.tryParse(
+        'axo://connect/ABCDEF?server=https://a.io',
+      );
+      expect(path!.code, 'ABCDEF');
+
+      final page = AxoLinkRequest.tryParse(
+        'https://axo.example.com/link/ABCDEF',
+      );
+      expect(page!.code, 'ABCDEF');
+      expect(page.server.toString(), 'https://axo.example.com');
+    });
+
+    test('accepts a typed code without a server', () {
+      final request = AxoLinkRequest.tryParse(' abcd1234 ');
+      expect(request!.code, 'ABCD1234');
+      expect(request.hasServer, isFalse);
+    });
+
+    test('rejects unrelated input', () {
+      expect(AxoLinkRequest.tryParse(''), isNull);
+      expect(AxoLinkRequest.tryParse('hello world'), isNull);
+      expect(
+        AxoLinkRequest.tryParse('https://axo.example.com/settings'),
+        isNull,
+      );
+      expect(AxoLinkRequest.tryParse('zig://connect?code=ABCDEF'), isNull);
+    });
+  });
+
+  group('AxoApi', () {
+    test('claims a code and uploads an export', () async {
+      final backend = FakeBackend();
+      final api = backend.api(Uri.parse('https://axo.example.com'));
+
+      final device = await api.claim(code: 'ABCDEF', name: 'Axo');
+      expect(device.deviceId, 'dev1');
+      expect(device.token, 'axo_test');
+
+      final summary = await api.upload(
+        token: device.token,
+        body: '{"app":"axo"}',
+      );
+      expect(summary.days, 1);
+      expect(backend.uploads.single['app'], 'axo');
+      api.close();
+    });
+
+    test('maps a wrong code to notFound', () async {
+      final backend = FakeBackend(claimStatus: 404);
+      final api = backend.api(Uri.parse('https://axo.example.com'));
+      await expectLater(
+        api.claim(code: 'ABCDEF'),
+        throwsA(
+          isA<AxoApiException>().having(
+            (error) => error.error,
+            'error',
+            AxoApiError.notFound,
+          ),
+        ),
+      );
+      api.close();
+    });
+  });
+
+  group('HabitStore parent link', () {
+    test('refuses a typed code that does not name a server', () async {
+      final store = buildStore(syncRepo: InMemoryAxoSyncRepository());
+      await store.load();
+      final ok = await store.connectDevice(
+        AxoLinkRequest.tryParse('ABCD1234')!,
+      );
+      expect(ok, isFalse);
+      expect(store.syncFailure, AxoSyncFailure.noServer);
+      expect(store.isLinked, isFalse);
+    });
+
+    test(
+      'claims the code, keeps the token and uploads the first export',
+      () async {
+        final backend = FakeBackend();
+        final syncRepo = InMemoryAxoSyncRepository();
+        final store = buildStore(
+          syncRepo: syncRepo,
+          apiFactory: backend.api,
+          tasks: const [
+            HabitTask(id: 't1', title: 'Прибрати', points: 3, icon: 'star'),
+          ],
+          points: 12,
+        );
+        await store.load();
+
+        final ok = await store.connectDevice(
+          AxoLinkRequest.tryParse(
+            'axo://connect?code=ABCDEFGH&server=https%3A%2F%2Faxo.example.com',
+          )!,
+        );
+
+        expect(ok, isTrue);
+        expect(store.isLinked, isTrue);
+        expect(syncRepo.token, 'axo_test');
+        expect(syncRepo.snapshot.deviceId, 'dev1');
+        expect(backend.uploads, hasLength(1));
+        final uploaded = backend.uploads.single;
+        expect(uploaded['app'], 'axo');
+        expect(uploaded['data']['points'], 12);
+        expect(store.syncFailure, isNull);
+        expect(store.pendingConnect, isNull);
+      },
+    );
+
+    test('keeps the link when the first upload fails', () async {
+      final backend = FakeBackend(uploadStatus: 500);
+      final store = buildStore(
+        syncRepo: InMemoryAxoSyncRepository(),
+        apiFactory: backend.api,
+      );
+      await store.load();
+      final ok = await store.connectDevice(
+        AxoLinkRequest.tryParse(
+          'axo://connect?code=ABCDEFGH&server=https%3A%2F%2Faxo.example.com',
+        )!,
+      );
+      expect(ok, isTrue);
+      expect(store.isLinked, isTrue);
+      expect(store.syncFailure, AxoSyncFailure.server);
+    });
+
+    test('does not link when the code is rejected', () async {
+      final backend = FakeBackend(claimStatus: 404);
+      final store = buildStore(
+        syncRepo: InMemoryAxoSyncRepository(),
+        apiFactory: backend.api,
+      );
+      await store.load();
+      final ok = await store.connectDevice(
+        AxoLinkRequest.tryParse(
+          'axo://connect?code=ABCDEFGH&server=https%3A%2F%2Faxo.example.com',
+        )!,
+      );
+      expect(ok, isFalse);
+      expect(store.isLinked, isFalse);
+      expect(store.syncFailure, AxoSyncFailure.codeNotFound);
+    });
+
+    test('applies parent tasks and verifications, then uploads them', () async {
+      final backend = FakeBackend(
+        changes: {
+          'serverTime': '2026-12-12T08:30:00Z',
+          'tasks': [
+            {
+              'taskId': 'kid-1',
+              'title': 'Почистити зуби (нове)',
+              'points': 5,
+              'icon': 'brush',
+              'optional': false,
+              'todayOnly': false,
+              'weekdays': <int>[],
+              'archived': false,
+            },
+            {'taskId': 'gone', 'archived': true},
+          ],
+          'taskStatuses': [
+            {
+              'taskId': 'kid-1',
+              'day': _today,
+              'status': 'verified',
+              'title': 'Почистити зуби (нове)',
+              'points': 5,
+            },
+          ],
+        },
+      );
+      final syncRepo = InMemoryAxoSyncRepository(
+        AxoSyncSnapshot(server: 'https://axo.example.com', deviceId: 'dev1'),
+        'axo_test',
+      );
+      final store = buildStore(
+        syncRepo: syncRepo,
+        apiFactory: backend.api,
+        tasks: const [
+          HabitTask(
+            id: 'kid-1',
+            title: 'Почистити зуби',
+            points: 5,
+            icon: 'brush',
+          ),
+          HabitTask(id: 'gone', title: 'Старе', points: 1, icon: 'star'),
+        ],
+      );
+      await store.load();
+      expect(store.tasks, hasLength(2));
+
+      final ok = await store.syncNow();
+      expect(ok, isTrue);
+      expect(store.tasks.map((task) => task.id), ['kid-1']);
+      final task = store.tasks.single;
+      expect(task.title, 'Почистити зуби (нове)');
+      expect(task.isVerified, isTrue);
+      expect(store.totalPoints, 5);
+      expect(store.lastAppliedTasks, 2);
+      expect(store.lastAppliedStatuses, 1);
+      expect(store.sync.lastSyncedAt, DateTime.utc(2026, 12, 12, 8, 30));
+
+      final uploaded = backend.uploads.last;
+      final uploadedTask =
+          (uploaded['data']['taskDays'][_today]['tasks'] as List).first
+              as Map<String, dynamic>;
+      expect(uploadedTask['status'], 'verified');
+    });
+
+    test(
+      'sends the last server time and does not double-award points',
+      () async {
+        final backend = FakeBackend(
+          changes: {
+            'serverTime': '2026-12-12T08:30:00Z',
+            'tasks': <Object>[],
+            'taskStatuses': [
+              {'taskId': 'kid-1', 'day': _today, 'status': 'verified'},
+            ],
+          },
+        );
+        final store = buildStore(
+          syncRepo: InMemoryAxoSyncRepository(
+            AxoSyncSnapshot(
+              server: 'https://axo.example.com',
+              deviceId: 'dev1',
+            ),
+            'axo_test',
+          ),
+          apiFactory: backend.api,
+          tasks: const [
+            HabitTask(id: 'kid-1', title: 'Прибрати', points: 4, icon: 'star'),
+          ],
+        );
+        await store.load();
+
+        await store.syncNow();
+        await store.syncNow();
+
+        expect(store.totalPoints, 4);
+        expect(backend.changeSince.first, isNull);
+        expect(backend.changeSince.last, '2026-12-12T08:30:00.000Z');
+      },
+    );
+
+    test('reports a revoked token without dropping the link', () async {
+      final backend = FakeBackend(changesStatus: 401);
+      final store = buildStore(
+        syncRepo: InMemoryAxoSyncRepository(
+          AxoSyncSnapshot(server: 'https://axo.example.com', deviceId: 'dev1'),
+          'old',
+        ),
+        apiFactory: backend.api,
+      );
+      await store.load();
+
+      final ok = await store.syncNow();
+
+      expect(ok, isFalse);
+      expect(store.syncFailure, AxoSyncFailure.unauthorized);
+      expect(store.isLinked, isTrue);
+      expect(backend.uploads, isEmpty);
+    });
+
+    test('unlink forgets the token and the device', () async {
+      final syncRepo = InMemoryAxoSyncRepository(
+        AxoSyncSnapshot(
+          server: 'https://axo.example.com',
+          deviceId: 'dev1',
+          deviceName: 'Axo',
+        ),
+        'axo_test',
+      );
+      final store = buildStore(syncRepo: syncRepo);
+      await store.load();
+      expect(store.isLinked, isTrue);
+
+      await store.unlinkDevice();
+
+      expect(store.isLinked, isFalse);
+      expect(syncRepo.token, isNull);
+      expect(syncRepo.snapshot.server, isNull);
+    });
+
+    test('a deep link waits for the child to confirm it', () async {
+      final store = buildStore(syncRepo: InMemoryAxoSyncRepository());
+      await store.load();
+      store.offerConnect(
+        AxoLinkRequest.tryParse(
+          'axo://connect?code=ABCDEFGH&server=https%3A%2F%2Faxo.example.com',
+        )!,
+      );
+      expect(store.pendingConnect?.code, 'ABCDEFGH');
+
+      store.dismissConnect();
+
+      expect(store.pendingConnect, isNull);
+    });
+  });
+}

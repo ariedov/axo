@@ -1,0 +1,317 @@
+import 'util/dates.dart';
+
+/// One child Axo instance linked to the signed-in parent.
+class ChildDevice {
+  const ChildDevice({
+    required this.id,
+    required this.name,
+    this.platform = 'other',
+    this.appVersion,
+    this.lastUploadAt,
+  });
+
+  final String id;
+  final String name;
+  final String platform;
+  final String? appVersion;
+  final DateTime? lastUploadAt;
+
+  factory ChildDevice.fromJson(Map<String, dynamic> json) => ChildDevice(
+    id: json['id']?.toString() ?? '',
+    name: json['name']?.toString() ?? 'Axo',
+    platform: json['platform']?.toString() ?? 'other',
+    appVersion: json['appVersion']?.toString(),
+    lastUploadAt: parseServerDate(json['lastUploadAt']),
+  );
+
+  String get platformLabel => switch (platform) {
+    'android' => 'Android',
+    'ios' => 'iOS',
+    'web' => 'Web',
+    _ => 'Other',
+  };
+}
+
+/// Per-device settings and progress (`device_state`).
+class DeviceState {
+  const DeviceState({
+    this.points = 0,
+    this.axoBond,
+    this.axoEnergy,
+    this.strikes,
+  });
+
+  final int points;
+  final int? axoBond;
+  final int? axoEnergy;
+  final int? strikes;
+
+  factory DeviceState.fromJson(Map<String, dynamic> json) => DeviceState(
+    points: _int(json['points']),
+    axoBond: _nullableInt(json['axoBond']),
+    axoEnergy: _nullableInt(json['axoEnergy']),
+    strikes: _nullableInt(json['strikes']),
+  );
+
+  /// Plain-language mood derived from the bond value.
+  String get moodLabel {
+    final bond = axoBond;
+    if (bond == null) return 'Unknown';
+    if (bond >= 80) return 'Joyful';
+    if (bond >= 50) return 'Happy';
+    if (bond >= 25) return 'Content';
+    return 'Shy';
+  }
+}
+
+/// One habit/task (`tasks` collection).
+class AxoTask {
+  const AxoTask({
+    required this.recordId,
+    required this.taskId,
+    required this.title,
+    this.points = 0,
+    this.icon = 'star',
+    this.optional = false,
+    this.todayOnly = false,
+    this.weekdays = const [],
+    this.day,
+    this.archived = false,
+    this.source = 'kid',
+  });
+
+  /// Server record id (empty for a task that has not been created yet).
+  final String recordId;
+
+  /// The kid app's own task id.
+  final String taskId;
+  final String title;
+  final int points;
+  final String icon;
+  final bool optional;
+  final bool todayOnly;
+
+  /// Weekday numbers, 1 = Monday … 7 = Sunday. Empty means every day.
+  final List<int> weekdays;
+
+  /// `YYYY-MM-DD` for one-off (`todayOnly`) tasks.
+  final String? day;
+  final bool archived;
+  final String source;
+
+  factory AxoTask.fromJson(Map<String, dynamic> json) => AxoTask(
+    recordId: json['id']?.toString() ?? '',
+    taskId: json['taskId']?.toString() ?? '',
+    title: json['title']?.toString() ?? '',
+    points: _int(json['points']),
+    icon: json['icon']?.toString() ?? 'star',
+    optional: json['optional'] == true,
+    todayOnly: json['todayOnly'] == true,
+    weekdays: _intList(json['weekdays']),
+    day: json['day']?.toString(),
+    archived: json['archived'] == true,
+    source: json['source']?.toString() ?? 'kid',
+  );
+
+  /// Whether this task belongs to [date].
+  bool isDueOn(DateTime date) {
+    if (todayOnly) return day != null && day == dayKey(date);
+    return weekdays.isEmpty || weekdays.contains(date.weekday);
+  }
+}
+
+/// The state of a task on one child day.
+enum TaskStatus {
+  pending('Pending'),
+  submitted('Ready'),
+  verified('Verified');
+
+  const TaskStatus(this.label);
+
+  final String label;
+
+  static TaskStatus parse(String? raw) => switch (raw) {
+    'submitted' => TaskStatus.submitted,
+    'verified' => TaskStatus.verified,
+    _ => TaskStatus.pending,
+  };
+}
+
+/// One `task_statuses` row.
+class TaskStatusRow {
+  const TaskStatusRow({
+    this.recordId,
+    required this.taskId,
+    required this.day,
+    this.status = TaskStatus.pending,
+    this.title = '',
+    this.points = 0,
+    this.icon = 'star',
+    this.optional = false,
+    this.updatedBy,
+  });
+
+  /// Null until the row exists on the server.
+  final String? recordId;
+  final String taskId;
+  final String day;
+  final TaskStatus status;
+  final String title;
+  final int points;
+  final String icon;
+  final bool optional;
+  final String? updatedBy;
+
+  bool get isRemote => recordId != null;
+
+  factory TaskStatusRow.fromJson(Map<String, dynamic> json) => TaskStatusRow(
+    recordId: json['id']?.toString(),
+    taskId: json['taskId']?.toString() ?? '',
+    day: json['day']?.toString() ?? '',
+    status: TaskStatus.parse(json['status']?.toString()),
+    title: json['title']?.toString() ?? '',
+    points: _int(json['points']),
+    icon: json['icon']?.toString() ?? 'star',
+    optional: json['optional'] == true,
+    updatedBy: json['updatedBy']?.toString(),
+  );
+
+  /// A pending row computed from a task the child has not uploaded yet.
+  factory TaskStatusRow.expected(AxoTask task, String day) => TaskStatusRow(
+    taskId: task.taskId,
+    day: day,
+    title: task.title,
+    points: task.points,
+    icon: task.icon,
+    optional: task.optional,
+  );
+
+  TaskStatusRow withStatus(TaskStatus next) => TaskStatusRow(
+    recordId: recordId,
+    taskId: taskId,
+    day: day,
+    status: next,
+    title: title,
+    points: points,
+    icon: icon,
+    optional: optional,
+    updatedBy: 'parent',
+  );
+}
+
+/// A finished child day (`days` collection).
+class DayRecord {
+  const DayRecord({
+    required this.day,
+    this.completed = 0,
+    this.total = 0,
+    this.bonus = false,
+    this.locked = false,
+    this.highlight = '',
+  });
+
+  final String day;
+  final int completed;
+  final int total;
+  final bool bonus;
+  final bool locked;
+  final String highlight;
+
+  factory DayRecord.fromJson(Map<String, dynamic> json) => DayRecord(
+    day: json['day']?.toString() ?? '',
+    completed: _int(json['completed']),
+    total: _int(json['total']),
+    bonus: json['bonus'] == true,
+    locked: json['locked'] == true,
+    highlight: json['highlight']?.toString() ?? '',
+  );
+
+  DateTime? get date => parseDayKey(day);
+}
+
+/// One `link_codes` row.
+class LinkCode {
+  const LinkCode({
+    required this.id,
+    required this.code,
+    required this.url,
+    this.expiresAt,
+    this.status = 'pending',
+    this.deviceId,
+  });
+
+  final String id;
+  final String code;
+  final String url;
+  final DateTime? expiresAt;
+  final String status;
+  final String? deviceId;
+
+  bool get isPending => status == 'pending';
+  bool get isClaimed => status == 'claimed';
+  bool get isExpired =>
+      status == 'expired' ||
+      (expiresAt != null && expiresAt!.isBefore(DateTime.now()));
+
+  LinkCode copyWith({String? status, String? deviceId}) => LinkCode(
+    id: id,
+    code: code,
+    url: url,
+    expiresAt: expiresAt,
+    status: status ?? this.status,
+    deviceId: deviceId ?? this.deviceId,
+  );
+}
+
+/// The values the parent can edit on a task.
+class TaskDraft {
+  const TaskDraft({
+    required this.title,
+    required this.points,
+    this.icon = 'star',
+    this.optional = false,
+    this.weekdays = const [],
+    this.todayOnly = false,
+    this.day,
+  });
+
+  final String title;
+  final int points;
+  final String icon;
+  final bool optional;
+  final List<int> weekdays;
+  final bool todayOnly;
+  final String? day;
+
+  Map<String, dynamic> toJson() => {
+    'title': title,
+    'points': points,
+    'icon': icon,
+    'optional': optional,
+    'todayOnly': todayOnly,
+    'weekdays': weekdays,
+    if (day != null && todayOnly) 'day': day,
+  };
+}
+
+int _int(Object? raw) => switch (raw) {
+  int value => value,
+  num value => value.round(),
+  String value => int.tryParse(value) ?? 0,
+  _ => 0,
+};
+
+int? _nullableInt(Object? raw) {
+  if (raw == null) return null;
+  if (raw is num) return raw.round();
+  if (raw is String) return int.tryParse(raw);
+  return null;
+}
+
+List<int> _intList(Object? raw) {
+  if (raw is! List) return const [];
+  return [
+    for (final item in raw)
+      if (_nullableInt(item) != null) _nullableInt(item)!,
+  ];
+}

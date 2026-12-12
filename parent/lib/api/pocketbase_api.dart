@@ -1,0 +1,275 @@
+import 'package:pocketbase/pocketbase.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../config.dart';
+import '../models.dart';
+import '../util/dates.dart';
+import 'axo_api.dart';
+
+/// Creates the PocketBase-backed API, restoring a saved parent session.
+Future<AxoApi> createPocketBaseApi({String server = axoServer}) async {
+  final prefs = await SharedPreferences.getInstance();
+  return PocketBaseAxoApi(prefs: prefs, server: server);
+}
+
+/// The real Axo backend, through the PocketBase Dart SDK.
+class PocketBaseAxoApi implements AxoApi {
+  PocketBaseAxoApi({
+    required SharedPreferences prefs,
+    String server = axoServer,
+  }) {
+    final store = AsyncAuthStore(
+      save: (data) async => prefs.setString(_authKey, data),
+      initial: prefs.getString(_authKey),
+      clear: () async => prefs.remove(_authKey),
+    );
+    _pb = PocketBase(server, authStore: store);
+  }
+
+  static const String _authKey = 'pb_auth';
+
+  late final PocketBase _pb;
+
+  PocketBase get client => _pb;
+
+  @override
+  bool get isSignedIn => _pb.authStore.isValid && _pb.authStore.record != null;
+
+  @override
+  String? get accountEmail => _pb.authStore.record?.get<String>('email');
+
+  @override
+  Future<void> signIn({required String email, required String password}) async {
+    try {
+      await _pb.collection('users').authWithPassword(email.trim(), password);
+    } on ClientException catch (error) {
+      if (error.statusCode == 400 || error.statusCode == 401) {
+        throw const AxoApiException('Wrong email or password.');
+      }
+      throw AxoApiException(_message(error));
+    } catch (error) {
+      throw AxoApiException('Could not reach the Axo server ($error).');
+    }
+  }
+
+  @override
+  Future<void> signOut() async {
+    _pb.authStore.clear();
+  }
+
+  @override
+  Future<List<ChildDevice>> fetchDevices() async {
+    final records = await _guard(
+      () => _pb.collection('devices').getFullList(sort: 'name'),
+    );
+    return [for (final record in records) ChildDevice.fromJson(record.data)];
+  }
+
+  @override
+  Future<DeviceState?> fetchDeviceState(String deviceId) async {
+    final records = await _guard(
+      () => _pb
+          .collection('device_state')
+          .getList(perPage: 1, filter: _deviceFilter(deviceId)),
+    );
+    if (records.items.isEmpty) return null;
+    return DeviceState.fromJson(records.items.first.data);
+  }
+
+  @override
+  Future<List<AxoTask>> fetchTasks(String deviceId) async {
+    final records = await _guard(
+      () => _pb
+          .collection('tasks')
+          .getFullList(
+            filter: '${_deviceFilter(deviceId)} && archived=false',
+            sort: 'created',
+          ),
+    );
+    return [for (final record in records) AxoTask.fromJson(record.data)];
+  }
+
+  @override
+  Future<List<TaskStatusRow>> fetchStatuses(String deviceId, String day) async {
+    final records = await _guard(
+      () => _pb
+          .collection('task_statuses')
+          .getFullList(filter: '${_deviceFilter(deviceId)} && day="$day"'),
+    );
+    return [for (final record in records) TaskStatusRow.fromJson(record.data)];
+  }
+
+  @override
+  Future<DayRecord?> fetchDay(String deviceId, String day) async {
+    final records = await _guard(
+      () => _pb
+          .collection('days')
+          .getList(
+            perPage: 1,
+            filter: '${_deviceFilter(deviceId)} && day="$day"',
+          ),
+    );
+    if (records.items.isEmpty) return null;
+    return DayRecord.fromJson(records.items.first.data);
+  }
+
+  @override
+  Future<List<DayRecord>> fetchDays(String deviceId, {int limit = 7}) async {
+    final records = await _guard(
+      () => _pb
+          .collection('days')
+          .getList(
+            perPage: limit,
+            filter: _deviceFilter(deviceId),
+            sort: '-day',
+          ),
+    );
+    return [
+      for (final record in records.items) DayRecord.fromJson(record.data),
+    ];
+  }
+
+  @override
+  Future<LinkCode> createLinkCode() async {
+    final response = await _guard(
+      () => _pb.send<Map<String, dynamic>>(
+        '/api/axo/link/new',
+        method: 'POST',
+        body: const {},
+      ),
+    );
+    return LinkCode(
+      id: response['id']?.toString() ?? '',
+      code: response['code']?.toString() ?? '',
+      url: response['url']?.toString() ?? '',
+      expiresAt: parseServerDate(response['expiresAt']),
+    );
+  }
+
+  @override
+  Future<LinkCode?> fetchLinkCode(String id) async {
+    final record = await _guard(() => _pb.collection('link_codes').getOne(id));
+    return LinkCode(
+      id: record.id,
+      code: record.get<String>('code'),
+      url: '',
+      expiresAt: parseServerDate(record.get<String>('expiresAt')),
+      status: record.get<String>('status'),
+      deviceId: record.get<String>('device'),
+    );
+  }
+
+  @override
+  Future<void> deleteLinkCode(String id) async {
+    await _guard(() => _pb.collection('link_codes').delete(id));
+  }
+
+  @override
+  Future<AxoTask> createTask({
+    required String deviceId,
+    required String taskId,
+    required TaskDraft draft,
+  }) async {
+    final record = await _guard(
+      () => _pb
+          .collection('tasks')
+          .create(
+            body: {
+              'device': deviceId,
+              'taskId': taskId,
+              'source': 'parent',
+              'archived': false,
+              ...draft.toJson(),
+            },
+          ),
+    );
+    return AxoTask.fromJson(record.data);
+  }
+
+  @override
+  Future<AxoTask> updateTask({
+    required String recordId,
+    required String deviceId,
+    required TaskDraft draft,
+  }) async {
+    final record = await _guard(
+      () => _pb.collection('tasks').update(recordId, body: draft.toJson()),
+    );
+    return AxoTask.fromJson(record.data);
+  }
+
+  @override
+  Future<void> archiveTask(String recordId) async {
+    await _guard(
+      () => _pb.collection('tasks').update(recordId, body: {'archived': true}),
+    );
+  }
+
+  @override
+  Future<TaskStatusRow> createStatus({
+    required String deviceId,
+    required TaskStatusRow row,
+    required TaskStatus status,
+  }) async {
+    final record = await _guard(
+      () => _pb
+          .collection('task_statuses')
+          .create(
+            body: {
+              'device': deviceId,
+              'day': row.day,
+              'taskId': row.taskId,
+              'status': status.name,
+              'title': row.title,
+              'points': row.points,
+              'icon': row.icon,
+              'optional': row.optional,
+              'updatedBy': 'parent',
+            },
+          ),
+    );
+    return TaskStatusRow.fromJson(record.data);
+  }
+
+  @override
+  Future<TaskStatusRow> updateStatus({
+    required String recordId,
+    required TaskStatus status,
+  }) async {
+    final record = await _guard(
+      () => _pb
+          .collection('task_statuses')
+          .update(
+            recordId,
+            body: {'status': status.name, 'updatedBy': 'parent'},
+          ),
+    );
+    return TaskStatusRow.fromJson(record.data);
+  }
+
+  String _deviceFilter(String deviceId) => 'device="$deviceId"';
+
+  Future<T> _guard<T>(Future<T> Function() request) async {
+    try {
+      return await request();
+    } on ClientException catch (error) {
+      throw AxoApiException(_message(error));
+    } on AxoApiException {
+      rethrow;
+    } catch (error) {
+      throw AxoApiException('Could not reach the Axo server ($error).');
+    }
+  }
+
+  String _message(ClientException error) {
+    final message = error.response['message'];
+    if (message is String && message.isNotEmpty) {
+      return 'Axo server: $message';
+    }
+    if (error.statusCode == 401 || error.statusCode == 403) {
+      return 'Your session expired. Sign in again.';
+    }
+    if (error.statusCode == 404) return 'Not found on the Axo server.';
+    return 'Axo server error (${error.statusCode}).';
+  }
+}

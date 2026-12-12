@@ -1,0 +1,299 @@
+import 'data/app_language.dart';
+import 'models.dart';
+
+/// UI copy for the parent app.
+///
+/// Ukrainian unless the parent picks English; call sites keep using `S.foo`.
+class S {
+  static AppLanguage language = AppLanguage.uk;
+
+  static bool get isEnglish => language == AppLanguage.en;
+
+  static String _t(String uk, String en) => isEnglish ? en : uk;
+
+  // Language names stay in their own language so a parent can find them.
+  static String get ukrainian => 'Українська';
+  static String get english => 'English';
+  static String get languageShort => _t('УКР', 'ENG');
+
+  // Login.
+  static String get appTitle => _t('Axo для батьків', 'Axo for parents');
+  static String get loginTagline => _t(
+    'Бачте день дитини й радійте разом із нею.',
+    'See your child’s day and cheer them on.',
+  );
+  static String get email => _t('Ел. пошта', 'Email');
+  static String get password => _t('Пароль', 'Password');
+  static String get signIn => _t('Увійти', 'Sign in');
+  static String get accountsNote => _t(
+    'Акаунти створює адміністратор-батько — тут немає реєстрації.',
+    'Accounts are created by the parent admin — there is no sign-up here.',
+  );
+  static String get emailRequired =>
+      _t('Вкажіть електронну пошту.', 'Enter your email.');
+  static String get emailInvalid => _t(
+    'Це не схоже на електронну пошту.',
+    'That does not look like an email.',
+  );
+  static String get passwordRequired =>
+      _t('Вкажіть пароль.', 'Enter your password.');
+  static String signInFailed(Object error) =>
+      _t('Не вдалося увійти: $error', 'Could not sign in: $error');
+
+  // Children.
+  static String get myChildren => _t('Мої діти', 'My children');
+  static String get signOut => _t('Вийти', 'Sign out');
+  static String get signOutQuestion => _t('Вийти з акаунта?', 'Sign out?');
+  static String get signOutBody => _t(
+    'Щоб увійти знову, знадобиться пароль.',
+    'You will need your password to sign in again.',
+  );
+  static String get stay => _t('Залишитися', 'Stay');
+  static String get linkChild => _t('Прив’язати дитину', 'Link a child');
+  static String get tryAgain => _t('Спробувати ще', 'Try again');
+  static String get noChildrenYet =>
+      _t('Ще немає прив’язаних дітей', 'No children linked yet');
+  static String get noChildrenHint => _t(
+    'Відкрийте Axo на пристрої дитини і відскануйте код, який ми покажемо тут.',
+    'Open Axo on your child’s device and scan the code we show here.',
+  );
+  static String get childLinked => _t('Дитину прив’язано!', 'Child linked!');
+  static String loadChildrenFailed(Object error) => _t(
+    'Не вдалося завантажити дітей: $error',
+    'Could not load your children: $error',
+  );
+  static String get noDayYet => _t('Ще немає дня', 'No day yet');
+  static String todayProgress(int completed, int total) =>
+      _t('Сьогодні $completed/$total', 'Today $completed/$total');
+  static String lastUpload(String when) =>
+      _t('Останнє завантаження $when', 'Last upload $when');
+
+  static String platformLabel(String platform) => switch (platform) {
+    'android' => 'Android',
+    'ios' => 'iOS',
+    'web' => _t('Веб', 'Web'),
+    _ => _t('Інше', 'Other'),
+  };
+
+  // Link flow.
+  static String get linkTitle => _t('Прив’язати дитину', 'Link a child');
+  static String get linkHint => _t(
+    'Відкрийте Axo на пристрої дитини, натисніть «Прив’язати з батьком» і відскануйте цей код.',
+    'Open Axo on your child’s device, tap “Link with a parent” and scan this code.',
+  );
+  static String get cancel => _t('Скасувати', 'Cancel');
+  static String get codeExpired => _t(
+    'Код прострочено, згенеруйте новий.',
+    'This code expired, generate a new code.',
+  );
+  static String get generateNewCode =>
+      _t('Згенерувати новий код', 'Generate a new code');
+  static String get orTypeCode =>
+      _t('або введіть цей код в Axo', 'or type this code in Axo');
+  static String get waitingForChild =>
+      _t('Чекаємо на пристрій дитини…', 'Waiting for the child device…');
+  static String createLinkFailed(Object error) => _t(
+    'Не вдалося створити код: $error',
+    'Could not create a link code: $error',
+  );
+
+  // One child's day.
+  static String get mandatory => _t('Обов’язкові', 'Mandatory');
+  static String get optional => _t('Додаткові', 'Optional');
+  static String get nothingMandatory =>
+      _t('Сьогодні немає обов’язкових завдань.', 'Nothing mandatory today.');
+  static String get noOptionalTasks =>
+      _t('Сьогодні немає додаткових завдань.', 'No optional tasks today.');
+  static String get last7Days => _t('Останні 7 днів', 'Last 7 days');
+  static String get addTask => _t('Додати завдання', 'Add a task');
+  static String get markVerified => _t('Позначити виконаним', 'Mark verified');
+  static String get markReady => _t('Позначити готовим', 'Mark ready');
+  static String get backToPending =>
+      _t('Повернути в очікування', 'Back to pending');
+  static String get editTask => _t('Редагувати завдання', 'Edit task');
+  static String statusChanged(String title, TaskStatus status) =>
+      '$title: ${statusLabel(status).toLowerCase()}';
+  static String updateFailed(String title, Object error) => _t(
+    'Не вдалося оновити «$title»: $error',
+    'Could not update $title: $error',
+  );
+  static String loadChildFailed(String name, Object error) => _t(
+    'Не вдалося завантажити $name: $error',
+    'Could not load $name: $error',
+  );
+
+  static String get statusPending => _t('Очікує', 'Pending');
+  static String get statusReady => _t('Готово', 'Ready');
+  static String get statusVerified => _t('Перевірено', 'Verified');
+
+  static String statusLabel(TaskStatus status) => switch (status) {
+    TaskStatus.pending => statusPending,
+    TaskStatus.submitted => statusReady,
+    TaskStatus.verified => statusVerified,
+  };
+
+  /// `4 бали · Перевірено`.
+  static String pointsLine(int points, TaskStatus status) =>
+      '${pointsLong(points)} · ${statusLabel(status)}';
+
+  /// Plural-aware Ukrainian: 1 бал, 3 бали, 5 балів.
+  static String pointsLong(int points) {
+    if (isEnglish) return '$points points';
+    final rest = points % 100;
+    if (rest >= 11 && rest <= 14) return '$points балів';
+    return switch (points % 10) {
+      1 => '$points бал',
+      2 || 3 || 4 => '$points бали',
+      _ => '$points балів',
+    };
+  }
+
+  /// Short pill text: `42 б.` / `42 pts`.
+  static String pointsShort(int points) =>
+      isEnglish ? '$points pts' : '$points б.';
+
+  static String doneOfTotal(int completed, int total) =>
+      isEnglish ? '$completed/$total done' : '$completed/$total виконано';
+
+  static String get bonusDay => _t('Бонусний день', 'Bonus day');
+  static String get noFinishedDays => _t(
+    'Ще немає завершених днів — вони з’являться після наступного завантаження.',
+    'No finished days yet — they show up after the next upload.',
+  );
+
+  static String moodLabel(int? bond) {
+    if (bond == null) return _t('Невідомо', 'Unknown');
+    if (bond >= 80) return _t('Радісний', 'Joyful');
+    if (bond >= 50) return _t('Щасливий', 'Happy');
+    if (bond >= 25) return _t('Задоволений', 'Content');
+    return _t('Сором’язливий', 'Shy');
+  }
+
+  static String moodLine(int? bond) => isEnglish
+      ? 'Axo is ${moodLabel(bond).toLowerCase()}'
+      : 'Настрій Axo: ${moodLabel(bond).toLowerCase()}';
+
+  static String bond(int percent) => _t('Зв’язок $percent%', 'Bond $percent%');
+
+  // Task editor.
+  static String get editTaskTitle => _t('Редагувати завдання', 'Edit task');
+  static String get newTaskTitle => _t('Нове завдання', 'New task');
+  static String get archive => _t('Архівувати', 'Archive');
+  static String get archiveQuestion =>
+      _t('Архівувати це завдання?', 'Archive this task?');
+  static String archiveBody(String title) => _t(
+    '«$title» зникне зі списку дитини, але залишиться в історії. Ви зможете додати його знову пізніше.',
+    '“$title” disappears from the child’s list but stays in their history. You can add it again later.',
+  );
+  static String get keep => _t('Залишити', 'Keep');
+  static String get titleLabel => _t('Назва', 'Title');
+  static String get titleRequired =>
+      _t('Дайте завданню назву.', 'Give the task a name.');
+  static String get pointsLabel => _t('Бали', 'Points');
+  static String get wholeNumber =>
+      _t('Використайте ціле число.', 'Use a whole number.');
+  static String get pointsRange =>
+      _t('Від 0 до 100 балів.', 'Between 0 and 100 points.');
+  static String get iconLabel => _t('Іконка', 'Icon');
+  static String get optionalTask => _t('Додаткове завдання', 'Optional task');
+  static String get optionalHint => _t(
+    'Додаткові завдання дають бонусні бали, а не штрафи.',
+    'Optional tasks give bonus points, not strikes.',
+  );
+  static String get daysLabel => _t('Дні', 'Days');
+  static String get daysHint => _t(
+    'Якщо нічого не вибрано — щодня.',
+    'Nothing selected means every day.',
+  );
+  static String get saveChanges => _t('Зберегти зміни', 'Save changes');
+  static String get addTaskSave => _t('Додати завдання', 'Add task');
+  static String saveTaskFailed(Object error) => _t(
+    'Не вдалося зберегти завдання: $error',
+    'Could not save the task: $error',
+  );
+  static String archiveTaskFailed(Object error) => _t(
+    'Не вдалося архівувати завдання: $error',
+    'Could not archive the task: $error',
+  );
+
+  static String weekdayShort(int weekday) {
+    const uk = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Нд'];
+    const en = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+    if (weekday < 1 || weekday > 7) return '';
+    return isEnglish ? en[weekday - 1] : uk[weekday - 1];
+  }
+
+  /// Ukrainian months in the genitive, matching the kid app.
+  static String monthName(int month) {
+    const uk = [
+      'січня',
+      'лютого',
+      'березня',
+      'квітня',
+      'травня',
+      'червня',
+      'липня',
+      'серпня',
+      'вересня',
+      'жовтня',
+      'листопада',
+      'грудня',
+    ];
+    const en = [
+      'Jan',
+      'Feb',
+      'Mar',
+      'Apr',
+      'May',
+      'Jun',
+      'Jul',
+      'Aug',
+      'Sep',
+      'Oct',
+      'Nov',
+      'Dec',
+    ];
+    if (month < 1 || month > 12) return '';
+    return isEnglish ? en[month - 1] : uk[month - 1];
+  }
+
+  static String get noUploadYet =>
+      _t('Ще не було завантажень', 'No upload yet');
+
+  /// `12 груд, 08:05` / `12 Dec, 08:05`.
+  static String uploadLabel(DateTime? at) {
+    if (at == null) return noUploadYet;
+    final hour = at.hour.toString().padLeft(2, '0');
+    final minute = at.minute.toString().padLeft(2, '0');
+    return '${at.day} ${monthName(at.month)}, $hour:$minute';
+  }
+
+  /// `Пн 8` / `Mon 8`.
+  static String shortDayLabel(DateTime day) =>
+      '${weekdayShort(day.weekday)} ${day.day}';
+
+  /// Server failures arrive as English text; the parent sees them translated.
+  static String apiError(Object error) {
+    final raw = error is Exception ? error.toString() : '$error';
+    if (isEnglish) return raw;
+    const exact = {
+      'Wrong email or password.': 'Невірна пошта або пароль.',
+      'Your session expired. Sign in again.':
+          'Сесія завершилася. Увійдіть знову.',
+      'Not found on the Axo server.': 'Не знайдено на сервері Axo.',
+    };
+    final translated = exact[raw];
+    if (translated != null) return translated;
+    if (raw.startsWith('Axo server: ')) {
+      return 'Сервер Axo: ${raw.substring('Axo server: '.length)}';
+    }
+    if (raw.startsWith('Axo server error (')) {
+      return 'Помилка сервера Axo (${raw.substring('Axo server error ('.length)}';
+    }
+    if (raw.startsWith('Could not reach the Axo server')) {
+      return 'Не вдалося зв’язатися із сервером Axo'
+          '${raw.substring('Could not reach the Axo server'.length)}';
+    }
+    return raw;
+  }
+}

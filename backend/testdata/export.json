@@ -1,0 +1,90 @@
+{
+  "app": "axo",
+  "format": 2,
+  "exportedAt": "2026-12-12T08:30:00.000Z",
+  "data": {
+    "points": 42,
+    "onboardingComplete": true,
+    "tasks": {
+      "day": "2026-12-12",
+      "tasks": [
+        {"id": "brush", "title": "Почистити зуби", "points": 2, "icon": "brush", "status": "verified"},
+        {"id": "read", "title": "Читати 20 хв", "points": 5, "icon": "book", "status": "submitted", "weekdays": [1, 3, 5]},
+        {"id": "piano", "title": "Піаніно", "points": 3, "icon": "music", "status": "pending", "optional": true}
+      ]
+    },
+    "taskDays": {
+      "2026-12-11": {
+        "day": "2026-12-11",
+        "tasks": [
+          {"id": "brush", "title": "Почистити зуби", "points": 2, "icon": "brush", "status": "verified"},
+          {"id": "read", "title": "Читати 20 хв", "points": 5, "icon": "book", "status": "verified"}
+        ]
+      },
+      "2026-12-12": {
+        "day": "2026-12-12",
+        "tasks": [
+          {"id": "brush", "title": "Почистити зуби", "points": 2, "icon": "brush", "status": "verified"},
+          {"id": "read", "title": "Читати 20 хв", "points": 5, "icon": "book", "status": "submitted", "weekdays": [1, 3, 5]},
+          {"id": "piano", "title": "Піаніно", "points": 3, "icon": "music", "status": "pending", "optional": true}
+        ]
+      }
+    },
+    "goals": [
+      {"id": "lego", "title": "LEGO набір", "cost": 100, "icon": "gift"}
+    ],
+    "history": {
+      "activatedOn": "2026-11-01",
+      "days": {
+        "2026-12-11": {"completed": 2, "total": 2},
+        "2026-12-12": {"completed": 1, "total": 2}
+      },
+      "bonusDays": ["2026-12-11"],
+      "lockedDays": [],
+      "highlights": {"2026-12-11": "Пікнік у парку"}
+    },
+    "gamePlays": {
+      "rounds": [
+        {"gameId": "simon", "at": "2026-12-12T07:00:00.000Z"},
+        {"gameId": "memory", "at": "2026-12-11T16:00:00.000Z"}
+      ]
+    },
+    "strikes": 0,
+    "strikeDay": null,
+    "penaltyPoints": 10,
+    "gameLimitEnabled": true,
+    "rewardedPlays": 5,
+    "playLimitMinutes": 15,
+    "completionBonusEnabled": true,
+    "completionBonusPoints": 10,
+    "streakBonusEnabled": true,
+    "streakBonusMaxPoints": 20,
+    "dayHighlightEnabled": true,
+    "eveningReminderEnabled": true,
+    "eveningReminderHour": 21,
+    "eveningReminderMinute": 0,
+    "moodNudgesEnabled": true,
+    "missesYouEnabled": true,
+    "axo": {
+      "bond": 55,
+      "energy": 70,
+      "day": "2026-12-12",
+      "lastActiveDay": "2026-12-12",
+      "tally": {"submitted": 1, "verified": 1, "scoredRounds": 1, "timerSessions": 0, "highlight": false, "allDone": false}
+    },
+    "language": "uk",
+    "timer": {
+      "enabled": true,
+      "musicMuted": false,
+      "history": [
+        {"id": "t1", "reason": "Читання", "targetMillis": 900000, "elapsedMillis": 900000, "startedAt": "2026-12-11T17:00:00.000Z", "endedAt": "2026-12-11T17:15:00.000Z", "status": "completed"}
+      ]
+    },
+    "achievements": {
+      "earned": {"first-day": "2026-11-01"},
+      "gamesPlayed": 12,
+      "pointsEarned": 240,
+      "timerMinutes": 35
+    }
+  }
+}

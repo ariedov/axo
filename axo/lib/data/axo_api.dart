@@ -1,0 +1,319 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:http/http.dart' as http;
+
+/// Why a call to the parent's Axo backend failed. The UI turns these into
+/// localized copy, so no user-facing text lives here.
+enum AxoApiError { network, unauthorized, notFound, server, badResponse }
+
+class AxoApiException implements Exception {
+  const AxoApiException(this.error, {this.statusCode, this.message});
+
+  final AxoApiError error;
+  final int? statusCode;
+
+  /// Message from the server, when it sent one. Not shown to a child as is.
+  final String? message;
+
+  bool get isUnauthorized => error == AxoApiError.unauthorized;
+
+  @override
+  String toString() => 'AxoApiException($error, $statusCode, $message)';
+}
+
+/// What the backend returns once a link code is claimed. [token] is shown only
+/// once and is the device's proof of identity on every later call.
+class AxoLinkedDevice {
+  const AxoLinkedDevice({
+    required this.deviceId,
+    required this.deviceName,
+    required this.token,
+    this.server,
+  });
+
+  final String deviceId;
+  final String deviceName;
+  final String token;
+  final Uri? server;
+
+  factory AxoLinkedDevice.fromJson(Map<String, dynamic> json) {
+    final server = json['server'];
+    return AxoLinkedDevice(
+      deviceId: json['deviceId'] as String,
+      deviceName: json['deviceName'] as String? ?? '',
+      token: json['token'] as String,
+      server: server is String && server.isNotEmpty
+          ? Uri.tryParse(server)
+          : null,
+    );
+  }
+}
+
+/// A task row as the backend stores it. The parent app may have created it, so
+/// the kid app has to merge it into its own task list.
+class AxoRemoteTask {
+  const AxoRemoteTask({
+    required this.taskId,
+    required this.title,
+    required this.points,
+    required this.icon,
+    required this.optional,
+    required this.todayOnly,
+    required this.weekdays,
+    required this.archived,
+  });
+
+  final String taskId;
+  final String title;
+  final int points;
+  final String icon;
+  final bool optional;
+  final bool todayOnly;
+  final List<int> weekdays;
+  final bool archived;
+
+  factory AxoRemoteTask.fromJson(Map<String, dynamic> json) {
+    final rawDays = json['weekdays'];
+    return AxoRemoteTask(
+      taskId: json['taskId'] as String,
+      title: json['title'] as String? ?? '',
+      points: (json['points'] as num?)?.toInt() ?? 0,
+      icon: json['icon'] as String? ?? 'star',
+      optional: json['optional'] == true,
+      todayOnly: json['todayOnly'] == true,
+      weekdays: [
+        if (rawDays is List)
+          for (final value in rawDays)
+            if (value is num && value >= 1 && value <= 7) value.toInt(),
+      ]..sort(),
+      archived: json['archived'] == true,
+    );
+  }
+}
+
+/// A parent's decision about one task on one day.
+class AxoRemoteStatus {
+  const AxoRemoteStatus({
+    required this.taskId,
+    required this.day,
+    required this.status,
+    this.title,
+    this.points,
+  });
+
+  final String taskId;
+  final String day;
+
+  /// `pending`, `submitted` or `verified`.
+  final String status;
+  final String? title;
+  final int? points;
+
+  factory AxoRemoteStatus.fromJson(Map<String, dynamic> json) {
+    return AxoRemoteStatus(
+      taskId: json['taskId'] as String,
+      day: json['day'] as String? ?? '',
+      status: json['status'] as String? ?? 'pending',
+      title: json['title'] as String?,
+      points: (json['points'] as num?)?.toInt(),
+    );
+  }
+}
+
+class AxoChanges {
+  const AxoChanges({
+    required this.serverTime,
+    this.tasks = const [],
+    this.statuses = const [],
+  });
+
+  final DateTime serverTime;
+  final List<AxoRemoteTask> tasks;
+  final List<AxoRemoteStatus> statuses;
+}
+
+class AxoUploadSummary {
+  const AxoUploadSummary({
+    this.days = 0,
+    this.tasks = 0,
+    this.statuses = 0,
+    this.exportedAt,
+    this.uploadId,
+  });
+
+  final int days;
+  final int tasks;
+  final int statuses;
+  final DateTime? exportedAt;
+  final String? uploadId;
+}
+
+/// Thin client for the kid-side endpoints of the parent backend
+/// (`POST /api/axo/link/claim`, `/upload`, `GET /changes`).
+class AxoApi {
+  AxoApi({
+    required this.server,
+    http.Client? client,
+    this.timeout = const Duration(seconds: 20),
+  }) : _client = client ?? http.Client(),
+       _ownsClient = client == null;
+
+  /// Backend base URL, e.g. `https://axo.example.com`.
+  final Uri server;
+  final Duration timeout;
+  final http.Client _client;
+  final bool _ownsClient;
+
+  Future<AxoLinkedDevice> claim({
+    required String code,
+    String? name,
+    String? platform,
+    String? appVersion,
+  }) async {
+    final json = await _post('/api/axo/link/claim', {
+      'code': code,
+      if (name != null && name.isNotEmpty) 'name': name,
+      if (platform != null && platform.isNotEmpty) 'platform': platform,
+      if (appVersion != null && appVersion.isNotEmpty) 'appVersion': appVersion,
+    });
+    try {
+      return AxoLinkedDevice.fromJson(json);
+    } catch (_) {
+      throw const AxoApiException(AxoApiError.badResponse);
+    }
+  }
+
+  Future<AxoUploadSummary> upload({
+    required String token,
+    required String body,
+    String? appVersion,
+  }) async {
+    final json = await _post(
+      '/api/axo/upload',
+      null,
+      token: token,
+      body: body,
+      headers: {
+        'Content-Type': 'application/json',
+        if (appVersion != null && appVersion.isNotEmpty)
+          'X-Axo-App-Version': appVersion,
+      },
+    );
+    return AxoUploadSummary(
+      days: (json['days'] as num?)?.toInt() ?? 0,
+      tasks: (json['tasks'] as num?)?.toInt() ?? 0,
+      statuses: (json['statuses'] as num?)?.toInt() ?? 0,
+      exportedAt: _tryDate(json['exportedAt']),
+      uploadId: json['uploadId'] as String?,
+    );
+  }
+
+  Future<AxoChanges> changes({required String token, DateTime? since}) async {
+    final query = since == null
+        ? ''
+        : '?since=${Uri.encodeQueryComponent(since.toUtc().toIso8601String())}';
+    final json = await _get('/api/axo/changes$query', token: token);
+    final tasks = json['tasks'];
+    final statuses = json['taskStatuses'];
+    return AxoChanges(
+      serverTime: _tryDate(json['serverTime']) ?? DateTime.now().toUtc(),
+      tasks: [
+        if (tasks is List)
+          for (final row in tasks)
+            if (row is Map<String, dynamic>) AxoRemoteTask.fromJson(row),
+      ],
+      statuses: [
+        if (statuses is List)
+          for (final row in statuses)
+            if (row is Map<String, dynamic>) AxoRemoteStatus.fromJson(row),
+      ],
+    );
+  }
+
+  void close() {
+    if (_ownsClient) _client.close();
+  }
+
+  Future<Map<String, dynamic>> _post(
+    String path,
+    Map<String, dynamic>? payload, {
+    String? token,
+    String? body,
+    Map<String, String>? headers,
+  }) {
+    return _send(
+      () => _client.post(
+        server.resolve(path),
+        headers: {
+          'Accept': 'application/json',
+          ...?headers,
+          if (payload != null) 'Content-Type': 'application/json',
+          if (token != null) 'Authorization': 'Bearer $token',
+        },
+        body: body ?? (payload == null ? null : jsonEncode(payload)),
+      ),
+    );
+  }
+
+  Future<Map<String, dynamic>> _get(String path, {String? token}) {
+    return _send(
+      () => _client.get(
+        server.resolve(path),
+        headers: {
+          'Accept': 'application/json',
+          if (token != null) 'Authorization': 'Bearer $token',
+        },
+      ),
+    );
+  }
+
+  Future<Map<String, dynamic>> _send(
+    Future<http.Response> Function() request,
+  ) async {
+    final http.Response response;
+    try {
+      response = await request().timeout(timeout);
+    } on TimeoutException {
+      throw const AxoApiException(AxoApiError.network);
+    } on http.ClientException {
+      throw const AxoApiException(AxoApiError.network);
+    } catch (_) {
+      throw const AxoApiException(AxoApiError.network);
+    }
+
+    final status = response.statusCode;
+    if (status >= 200 && status < 300) {
+      if (response.body.isEmpty) return const {};
+      try {
+        final decoded = jsonDecode(response.body);
+        if (decoded is Map<String, dynamic>) return decoded;
+      } catch (_) {}
+      throw const AxoApiException(AxoApiError.badResponse);
+    }
+
+    String? message;
+    try {
+      final decoded = jsonDecode(response.body);
+      if (decoded is Map<String, dynamic>) {
+        final value = decoded['message'] ?? decoded['error'];
+        if (value is String && value.isNotEmpty) message = value;
+      }
+    } catch (_) {}
+
+    throw AxoApiException(
+      switch (status) {
+        401 || 403 => AxoApiError.unauthorized,
+        404 => AxoApiError.notFound,
+        _ => AxoApiError.server,
+      },
+      statusCode: status,
+      message: message,
+    );
+  }
+
+  static DateTime? _tryDate(dynamic raw) {
+    if (raw is! String || raw.isEmpty) return null;
+    return DateTime.tryParse(raw)?.toUtc();
+  }
+}

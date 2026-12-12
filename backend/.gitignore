@@ -1,0 +1,5 @@
+/axo-backend
+/pb_data/
+*.db
+*.db-shm
+*.db-wal

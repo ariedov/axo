@@ -1,0 +1,189 @@
+// Package server exposes the Axo-specific HTTP API on top of PocketBase.
+package server
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/pocketbase/pocketbase/apis"
+	"github.com/pocketbase/pocketbase/core"
+	"github.com/pocketbase/pocketbase/tools/router"
+	"github.com/pocketbase/pocketbase/tools/security"
+
+	"github.com/ariedov/axo/backend/internal/axo"
+)
+
+const (
+	// CodeTTL is how long a QR code can be claimed.
+	CodeTTL = 10 * time.Minute
+
+	// CodeLength and CodeAlphabet keep codes short enough for a QR payload but
+	// unguessable enough for a ten minute window (32^12 = 60 bits).
+	CodeLength   = 12
+	CodeAlphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+
+	// MaxUploadBytes caps a single export upload.
+	MaxUploadBytes = 25 << 20
+)
+
+// Server holds the handlers and their configuration.
+type Server struct {
+	app       core.App
+	publicURL string
+	limiter   *limiter
+	devices   sync.Map // device id -> *sync.Mutex, serialises imports
+}
+
+// Register wires all Axo routes.
+func Register(app core.App, r *router.Router[*core.RequestEvent], publicURL string) {
+	s := &Server{
+		app:       app,
+		publicURL: strings.TrimRight(publicURL, "/"),
+		limiter:   newLimiter(20, time.Minute),
+	}
+
+	api := r.Group("/api/axo")
+	api.POST("/link/new", s.handleNewLink).Bind(apis.RequireAuth("users"))
+	api.POST("/link/claim", s.handleClaim)
+	api.GET("/device/me", s.handleDeviceMe)
+	api.POST("/upload", s.handleUpload)
+	api.GET("/changes", s.handleChanges)
+	r.GET("/link/{code}", s.handleLinkPage)
+
+	// Housekeeping: mark stale codes so the dashboard stays readable.
+	app.Cron().MustAdd("axo_expire_link_codes", "*/10 * * * *", func() {
+		records, err := app.FindRecordsByFilter("link_codes", "status = 'pending' && expiresAt < {:now}", "", 0, 0,
+			map[string]any{"now": time.Now().UTC().Format("2006-01-02 15:04:05.000Z")})
+		if err != nil {
+			return
+		}
+		for _, record := range records {
+			record.Set("status", "expired")
+			_ = app.Save(record)
+		}
+	})
+}
+
+// baseURL prefers the configured public URL and falls back to the request host.
+func (s *Server) baseURL(e *core.RequestEvent) string {
+	if s.publicURL != "" {
+		return s.publicURL
+	}
+	scheme := "http"
+	if e.Request.TLS != nil {
+		scheme = "https"
+	}
+	if proto := e.Request.Header.Get("X-Forwarded-Proto"); proto != "" {
+		scheme = strings.TrimSpace(strings.Split(proto, ",")[0])
+	}
+	host := e.Request.Host
+	if forwarded := e.Request.Header.Get("X-Forwarded-Host"); forwarded != "" {
+		host = strings.TrimSpace(strings.Split(forwarded, ",")[0])
+	}
+	return scheme + "://" + host
+}
+
+func hashToken(token string) string {
+	sum := sha256.Sum256([]byte(token))
+	return hex.EncodeToString(sum[:])
+}
+
+func newDeviceToken() (plain, hash string) {
+	plain = "axo_" + security.RandomString(40)
+	return plain, hashToken(plain)
+}
+
+// deviceFromRequest authenticates a kid app request by its device token.
+func (s *Server) deviceFromRequest(e *core.RequestEvent) (*core.Record, error) {
+	token := strings.TrimSpace(e.Request.Header.Get("X-Axo-Device-Token"))
+	if header := strings.TrimSpace(e.Request.Header.Get("Authorization")); header != "" {
+		token = strings.TrimSpace(strings.TrimPrefix(header, "Bearer"))
+	}
+	if token == "" {
+		return nil, e.UnauthorizedError("missing device token", nil)
+	}
+	device, err := s.app.FindFirstRecordByData("devices", "tokenHash", hashToken(token))
+	if err != nil {
+		return nil, e.UnauthorizedError("invalid device token", nil)
+	}
+	return device, nil
+}
+
+func newCode() string {
+	return security.RandomStringWithAlphabet(CodeLength, CodeAlphabet)
+}
+
+func validCode(code string) bool {
+	if len(code) != CodeLength {
+		return false
+	}
+	for _, char := range code {
+		if !strings.ContainsRune(CodeAlphabet, char) {
+			return false
+		}
+	}
+	return true
+}
+
+// lockDevice serialises imports for one device so two uploads cannot race.
+func (s *Server) lockDevice(id string) func() {
+	value, _ := s.devices.LoadOrStore(id, &sync.Mutex{})
+	mutex := value.(*sync.Mutex)
+	mutex.Lock()
+	return mutex.Unlock
+}
+
+func defaultState(record *core.Record) {
+	record.Set("penaltyPoints", axo.DefaultPenaltyPoints)
+	record.Set("gameLimitEnabled", axo.DefaultGameLimitEnabled)
+	record.Set("rewardedPlays", axo.DefaultRewardedPlays)
+	record.Set("playLimitMinutes", axo.DefaultPlayLimitMinutes)
+	record.Set("completionBonusEnabled", axo.DefaultCompletionBonus)
+	record.Set("completionBonusPoints", axo.DefaultCompletionBonusPoints)
+	record.Set("streakBonusEnabled", axo.DefaultStreakBonus)
+	record.Set("streakBonusMaxPoints", axo.DefaultStreakBonusMaxPoints)
+	record.Set("dayHighlightEnabled", axo.DefaultDayHighlight)
+	record.Set("eveningReminderEnabled", axo.DefaultEveningReminder)
+	record.Set("eveningReminderHour", axo.DefaultEveningReminderHour)
+	record.Set("eveningReminderMinute", axo.DefaultEveningReminderMin)
+	record.Set("moodNudgesEnabled", axo.DefaultMoodNudges)
+	record.Set("missesYouEnabled", axo.DefaultMissesYou)
+	record.Set("axoBond", axo.DefaultAxoBond)
+	record.Set("axoEnergy", axo.DefaultAxoEnergy)
+	record.Set("timerEnabled", true)
+	record.Set("timerMusicMuted", false)
+	record.Set("language", "uk")
+}
+
+// limiter is a tiny fixed-window rate limiter for unauthenticated endpoints.
+type limiter struct {
+	mu     sync.Mutex
+	hits   map[string][]time.Time
+	max    int
+	window time.Duration
+}
+
+func newLimiter(max int, window time.Duration) *limiter {
+	return &limiter{hits: map[string][]time.Time{}, max: max, window: window}
+}
+
+func (l *limiter) allow(key string) bool {
+	now := time.Now()
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	kept := l.hits[key][:0]
+	for _, at := range l.hits[key] {
+		if now.Sub(at) < l.window {
+			kept = append(kept, at)
+		}
+	}
+	if len(kept) >= l.max {
+		l.hits[key] = kept
+		return false
+	}
+	l.hits[key] = append(kept, now)
+	return true
+}

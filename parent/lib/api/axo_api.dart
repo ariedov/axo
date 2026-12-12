@@ -1,0 +1,72 @@
+import '../models.dart';
+
+/// A failure that should be shown to the parent as-is.
+class AxoApiException implements Exception {
+  const AxoApiException(this.message);
+
+  final String message;
+
+  @override
+  String toString() => message;
+}
+
+/// Everything the parent app needs from the Axo backend.
+///
+/// [PocketBaseAxoApi] talks to the real server; tests use a fake.
+abstract class AxoApi {
+  /// Whether a stored parent session is available.
+  bool get isSignedIn;
+
+  String? get accountEmail;
+
+  Future<void> signIn({required String email, required String password});
+
+  Future<void> signOut();
+
+  Future<List<ChildDevice>> fetchDevices();
+
+  Future<DeviceState?> fetchDeviceState(String deviceId);
+
+  Future<List<AxoTask>> fetchTasks(String deviceId);
+
+  Future<List<TaskStatusRow>> fetchStatuses(String deviceId, String day);
+
+  /// The `days` row for [day], if the child uploaded that day.
+  Future<DayRecord?> fetchDay(String deviceId, String day);
+
+  /// The newest [limit] `days` rows, newest first.
+  Future<List<DayRecord>> fetchDays(String deviceId, {int limit = 7});
+
+  Future<LinkCode> createLinkCode();
+
+  /// The current state of a link code, or null when it was deleted.
+  Future<LinkCode?> fetchLinkCode(String id);
+
+  Future<void> deleteLinkCode(String id);
+
+  Future<AxoTask> createTask({
+    required String deviceId,
+    required String taskId,
+    required TaskDraft draft,
+  });
+
+  Future<AxoTask> updateTask({
+    required String recordId,
+    required String deviceId,
+    required TaskDraft draft,
+  });
+
+  Future<void> archiveTask(String recordId);
+
+  /// Creates a status row the child has not uploaded yet.
+  Future<TaskStatusRow> createStatus({
+    required String deviceId,
+    required TaskStatusRow row,
+    required TaskStatus status,
+  });
+
+  Future<TaskStatusRow> updateStatus({
+    required String recordId,
+    required TaskStatus status,
+  });
+}

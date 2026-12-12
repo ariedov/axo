@@ -1,0 +1,180 @@
+# Axo backend API
+
+PocketBase server for the Axo parent companion app. It stores one account per
+parent and one `devices` record per child Axo instance, plus the child's data
+parsed out of the kid app's format-2 backup.
+
+Base URL: wherever the binary is served (`http://127.0.0.1:8090` in dev).
+
+## Auth
+
+| Who | How |
+| --- | --- |
+| Parent app | PocketBase user auth (`users` collection, email + password). Signups are disabled; accounts are created by hand from the PocketBase dashboard. |
+| Kid app | Per-device token returned once by `POST /api/axo/link/claim`, sent as `Authorization: Bearer axo_…`. |
+| Admin | PocketBase superuser (`_superusers`), dashboard only. |
+
+Parent requests use the normal PocketBase REST API with
+`Authorization: <user token>`. Field-level access is enforced by collection
+rules: every row belongs to a `device`, and a device belongs to a `user`.
+
+## Kid app contract
+
+### 1. Deep link
+
+The parent app shows a QR code with `https://<server>/link/<CODE>`. Scanning it
+opens that page, which redirects to:
+
+```
+axo://connect?code=<CODE>&server=https://<server>
+```
+
+The kid app must register the `axo` scheme for `connect` and treat both the URL
+and the raw code as linking input.
+
+### 2. Claim the code
+
+```
+POST /api/axo/link/claim
+Content-Type: application/json
+
+{"code": "ABCDEFGHJKLM", "name": "Марта", "platform": "android", "appVersion": "1.2.18"}
+```
+
+`code` is required, the rest is optional (`name` defaults to `Axo`,
+`platform` to `other`). A code is single use and expires 10 minutes after it was
+created.
+
+`200 OK`
+
+```json
+{
+  "deviceId": "p3sjqczhtaunffz",
+  "deviceName": "Марта",
+  "token": "axo_9f2…",
+  "server": "https://axo.example.com"
+}
+```
+
+Store `token` securely (Android Keystore / iOS Keychain). It is shown only
+once and cannot be recovered.
+Errors: `404` for unknown, used or expired codes; `429` after 20 claim attempts
+per minute from one IP.
+
+### 3. Upload an export
+
+```
+POST /api/axo/upload
+Authorization: Bearer axo_9f2…
+Content-Type: application/json
+X-Axo-App-Version: 1.2.18
+
+<the exact contents of axo-YYYY-MM-DD.json>
+```
+
+The body is the unmodified backup file; the server parses it and stores the
+structured rows. Repeat uploads merge: days, task statuses, goals, plays,
+timers and badges are upserted, so uploading an old file twice changes nothing.
+A task missing from the newest day snapshot is treated as deleted in the app and
+archived server-side.
+
+`200 OK`
+
+```json
+{"uploadId":"…","deviceId":"…","importedAt":"…","exportedAt":"…","day":"2026-12-12",
+ "days":2,"tasks":3,"statuses":5,"goals":1,"plays":2,"timers":1,"badges":1}
+```
+
+Limits: 25 MB body, `app` must be `axo`, `format` 1 or 2. The raw file is kept
+in the `uploads` collection for audit.
+
+### 4. Pull parent changes (recommended before uploading)
+
+```
+GET /api/axo/changes?since=2026-12-12T09:00:00Z
+Authorization: Bearer axo_9f2…
+```
+
+Returns `tasks`, `taskStatuses` and `days` rows updated after `since` (all rows
+when `since` is omitted), plus `serverTime` and the current `state`. Apply those
+before exporting, otherwise a stale export can undo a verification the parent
+made in the last few minutes. The server already protects parent edits newer
+than the upload's `exportedAt`, but the task list itself should be applied
+client-side.
+
+Task rows use the kid app's own task ids (`taskId`), so a parent-created task
+arrives with `source: "parent"`, and `archived: true` means "remove this task".
+
+## Parent app endpoints
+
+Plain PocketBase REST/SDK calls. Handy filters (`filter` is a PocketBase filter
+expression):
+
+| Screen | Query |
+| --- | --- |
+| Devices | `GET /api/collections/devices/records?sort=name` |
+| Device state | `GET /api/collections/device_state/records?filter=device="<id>"` |
+| Tasks | `GET /api/collections/tasks/records?filter=device="<id>" && archived=false&sort=created` |
+| Today's statuses | `GET /api/collections/task_statuses/records?filter=device="<id>" && day="2026-12-12"` |
+| History | `GET /api/collections/days/records?filter=device="<id>"&sort=-day&perPage=30` |
+
+Create a task (parent):
+
+```json
+POST /api/collections/tasks/records
+{"device":"<id>","taskId":"<uuid v4>","title":"Прибрати кімнату","points":4,
+ "icon":"star","optional":false,"todayOnly":false,"weekdays":[1,2,3,4,5],
+ "source":"parent"}
+```
+
+Mark ready / verified:
+
+```
+PATCH /api/collections/task_statuses/records/<statusId>
+{"status":"verified","updatedBy":"parent"}
+```
+
+If the child has not uploaded today yet there is no status row; create one with
+`device`, `day`, `taskId`, `status`, `title`, `points`, `optional` and
+`updatedBy: "parent"`.
+
+Remove a task: `PATCH /api/collections/tasks/records/<id>` with
+`{"archived": true}` (keeps history).
+
+### Linking flow
+
+1. `POST /api/axo/link/new` (parent auth) → `{"id","code","url","expiresAt"}`.
+2. Show `url` as a QR code.
+3. Poll `GET /api/collections/link_codes/records/<id>`; `status` becomes
+   `claimed` and `device` points at the new device.
+4. Cancel: `DELETE` the link code record.
+
+## Collections
+
+| Collection | Key fields |
+| --- | --- |
+| `users` (auth) | `email`, `password`, `name` |
+| `devices` | `user`, `name`, `platform`, `appVersion`, `linkedAt`, `lastUploadAt`, `lastExportAt`, `tokenHash` (hidden) |
+| `link_codes` | `user`, `code`, `status` (`pending`/`claimed`/`expired`), `expiresAt`, `device` |
+| `device_state` | one per device: `points`, `onboardingComplete`, `strikes`, `strikeDay`, `penaltyPoints`, game limit / completion bonus / streak bonus / day highlight / reminder / mood prefs, `language`, Axo `bond`/`energy`, timer prefs, `gamesPlayed`, `pointsEarned`, `timerMinutes` |
+| `tasks` | `device`, `taskId`, `title`, `points`, `icon`, `optional`, `todayOnly`, `weekdays`, `day`, `archived`, `source` (`kid`/`parent`) |
+| `task_statuses` | `device`, `day`, `taskId`, `status` (`pending`/`submitted`/`verified`), `title`, `points`, `icon`, `optional`, `updatedBy` |
+| `days` | `device`, `day`, `completed`, `total`, `bonus`, `locked`, `highlight` |
+| `goals` | `device`, `goalId`, `title`, `cost`, `icon`, `completedOn`, `archived` |
+| `game_plays` | `device`, `gameId`, `at` |
+| `timer_sessions` | `device`, `sessionId`, `reason`, `targetMillis`, `elapsedMillis`, `startedAt`, `endedAt`, `runningSince`, `status` |
+| `badges` | `device`, `badgeId`, `earnedOn` |
+| `uploads` | `device`, `exportedAt`, `format`, `appVersion`, `raw` (the file), counts |
+
+All timestamps are UTC; `day` values are the child's local calendar day
+(`YYYY-MM-DD`) exactly as the kid app stamps them.
+
+## Dev quick start
+
+```bash
+make build
+./axo-backend superuser upsert admin@axo.local 'change-me-123456'
+./axo-backend serve --http=127.0.0.1:8090
+./axo-backend parent:create dad@example.com 'change-me-123456' --name David
+./scripts/smoke.sh http://127.0.0.1:8090 admin@axo.local 'change-me-123456'
+```

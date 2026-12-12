@@ -19,6 +19,10 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       tag: ${{ steps.meta.outputs.tag }}
+    defaults:
+      run:
+        # The Flutter app lives in axo/; everything else will sit next to it.
+        working-directory: axo
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -93,13 +97,13 @@ jobs:
         with:
           generate_release_notes: true
           files: |
-            dist/axo-${{ steps.meta.outputs.tag }}.apk
-            dist/axo-${{ steps.meta.outputs.tag }}.aab
+            axo/dist/axo-${{ steps.meta.outputs.tag }}.apk
+            axo/dist/axo-${{ steps.meta.outputs.tag }}.aab
 
       - name: Upload GitHub Pages artifact
         uses: actions/upload-pages-artifact@v5
         with:
-          path: build/web
+          path: axo/build/web
 
   pages:
     needs: build

@@ -1,0 +1,191 @@
+import 'package:axo_parent/api/axo_api.dart';
+import 'package:axo_parent/models.dart';
+import 'package:axo_parent/util/dates.dart';
+
+/// An in-memory backend so widget tests never touch the network.
+class FakeAxoApi implements AxoApi {
+  FakeAxoApi({
+    this.devices = const [],
+    this.states = const {},
+    this.tasks = const {},
+    this.statuses = const {},
+    this.days = const {},
+    this.signInError,
+  });
+
+  List<ChildDevice> devices;
+  Map<String, DeviceState> states;
+  Map<String, List<AxoTask>> tasks;
+  Map<String, List<TaskStatusRow>> statuses;
+  Map<String, List<DayRecord>> days;
+  String? signInError;
+
+  String? linkedDeviceId;
+  LinkCode nextLinkCode = const LinkCode(id: 'lc1', code: '123456', url: '');
+  LinkCode? polledLinkCode;
+  int linkPollCount = 0;
+  bool linkDeleted = false;
+
+  final List<String> signedInEmails = [];
+  final List<({String deviceId, TaskStatusRow row, TaskStatus status})>
+  createdStatuses = [];
+  final List<({String recordId, TaskStatus status})> updatedStatuses = [];
+  final List<({String deviceId, String taskId, TaskDraft draft})> createdTasks =
+      [];
+  final List<({String recordId, TaskDraft draft})> updatedTasks = [];
+  final List<String> archivedTaskIds = [];
+  bool signedOut = false;
+
+  @override
+  bool isSignedIn = false;
+
+  @override
+  String? accountEmail;
+
+  String get today => dayKey(DateTime.now());
+
+  @override
+  Future<void> signIn({required String email, required String password}) async {
+    if (signInError != null) throw AxoApiException(signInError!);
+    if (password.length < 6) {
+      throw const AxoApiException('Wrong email or password.');
+    }
+    signedInEmails.add(email);
+    accountEmail = email;
+    isSignedIn = true;
+  }
+
+  @override
+  Future<void> signOut() async {
+    signedOut = true;
+    isSignedIn = false;
+  }
+
+  @override
+  Future<List<ChildDevice>> fetchDevices() async => devices;
+
+  @override
+  Future<DeviceState?> fetchDeviceState(String deviceId) async =>
+      states[deviceId];
+
+  @override
+  Future<List<AxoTask>> fetchTasks(String deviceId) async =>
+      tasks[deviceId] ?? const [];
+
+  @override
+  Future<List<TaskStatusRow>> fetchStatuses(
+    String deviceId,
+    String day,
+  ) async => statuses[deviceId] ?? const [];
+
+  @override
+  Future<DayRecord?> fetchDay(String deviceId, String day) async {
+    final rows = days[deviceId] ?? const [];
+    for (final row in rows) {
+      if (row.day == day) return row;
+    }
+    return null;
+  }
+
+  @override
+  Future<List<DayRecord>> fetchDays(String deviceId, {int limit = 7}) async =>
+      (days[deviceId] ?? const []).take(limit).toList();
+
+  @override
+  Future<LinkCode> createLinkCode() async => nextLinkCode;
+
+  @override
+  Future<LinkCode?> fetchLinkCode(String id) async {
+    linkPollCount++;
+    return polledLinkCode;
+  }
+
+  @override
+  Future<void> deleteLinkCode(String id) async {
+    linkDeleted = true;
+  }
+
+  @override
+  Future<AxoTask> createTask({
+    required String deviceId,
+    required String taskId,
+    required TaskDraft draft,
+  }) async {
+    createdTasks.add((deviceId: deviceId, taskId: taskId, draft: draft));
+    return AxoTask(
+      recordId: 'task-rec-$taskId',
+      taskId: taskId,
+      title: draft.title,
+      points: draft.points,
+      icon: draft.icon,
+      optional: draft.optional,
+      weekdays: draft.weekdays,
+      todayOnly: draft.todayOnly,
+      day: draft.day,
+      source: 'parent',
+    );
+  }
+
+  @override
+  Future<AxoTask> updateTask({
+    required String recordId,
+    required String deviceId,
+    required TaskDraft draft,
+  }) async {
+    updatedTasks.add((recordId: recordId, draft: draft));
+    return AxoTask(
+      recordId: recordId,
+      taskId: 'task-$recordId',
+      title: draft.title,
+      points: draft.points,
+      icon: draft.icon,
+      optional: draft.optional,
+      weekdays: draft.weekdays,
+    );
+  }
+
+  @override
+  Future<void> archiveTask(String recordId) async {
+    archivedTaskIds.add(recordId);
+  }
+
+  @override
+  Future<TaskStatusRow> createStatus({
+    required String deviceId,
+    required TaskStatusRow row,
+    required TaskStatus status,
+  }) async {
+    createdStatuses.add((deviceId: deviceId, row: row, status: status));
+    final saved = TaskStatusRow(
+      recordId: 'status-${row.taskId}',
+      taskId: row.taskId,
+      day: row.day,
+      status: status,
+      title: row.title,
+      points: row.points,
+      icon: row.icon,
+      optional: row.optional,
+      updatedBy: 'parent',
+    );
+    statuses = {
+      ...statuses,
+      deviceId: [...?statuses[deviceId], saved],
+    };
+    return saved;
+  }
+
+  @override
+  Future<TaskStatusRow> updateStatus({
+    required String recordId,
+    required TaskStatus status,
+  }) async {
+    updatedStatuses.add((recordId: recordId, status: status));
+    return TaskStatusRow(
+      recordId: recordId,
+      taskId: 'task-$recordId',
+      day: today,
+      status: status,
+      updatedBy: 'parent',
+    );
+  }
+}

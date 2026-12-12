@@ -1,0 +1,515 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../api/axo_api.dart';
+import '../models.dart';
+import '../strings.dart';
+import '../theme.dart';
+import '../util/dates.dart';
+import '../widgets/history_strip.dart';
+import '../widgets/snacks.dart';
+import '../widgets/status_chip.dart';
+import '../widgets/task_icon.dart';
+import 'task_editor_screen.dart';
+
+/// Today at a glance for one child: points, tasks and the last 7 days.
+class ChildScreen extends StatefulWidget {
+  const ChildScreen({super.key, required this.api, required this.device});
+
+  final AxoApi api;
+  final ChildDevice device;
+
+  @override
+  State<ChildScreen> createState() => _ChildScreenState();
+}
+
+class _ChildScreenState extends State<ChildScreen> {
+  final String _today = dayKey(DateTime.now());
+  bool _loading = true;
+  String? _error;
+  DeviceState? _state;
+  List<AxoTask> _tasks = const [];
+  List<TaskStatusRow> _statuses = const [];
+  List<DayRecord> _days = const [];
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() => _error = null);
+    try {
+      final results = await Future.wait([
+        widget.api.fetchDeviceState(widget.device.id),
+        widget.api.fetchTasks(widget.device.id),
+        widget.api.fetchStatuses(widget.device.id, _today),
+        widget.api.fetchDays(widget.device.id),
+      ]);
+      if (!mounted) return;
+      setState(() {
+        _state = results[0] as DeviceState?;
+        _tasks = results[1] as List<AxoTask>;
+        _statuses = results[2] as List<TaskStatusRow>;
+        _days = results[3] as List<DayRecord>;
+        _loading = false;
+      });
+    } on AxoApiException catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _error = S.apiError(error);
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _error = S.loadChildFailed(widget.device.name, error);
+      });
+    }
+  }
+
+  /// Today's rows: uploaded statuses first, computed pending rows for tasks
+  /// the child has not reported yet.
+  List<TaskStatusRow> get _todayRows {
+    final byTaskId = {for (final row in _statuses) row.taskId: row};
+    final due = _tasks.where((task) => task.isDueOn(DateTime.now()));
+    final rows = <TaskStatusRow>[];
+    final seen = <String>{};
+    for (final task in due) {
+      final existing = byTaskId[task.taskId];
+      rows.add(existing ?? TaskStatusRow.expected(task, _today));
+      seen.add(task.taskId);
+    }
+    for (final row in _statuses) {
+      if (!seen.contains(row.taskId)) rows.add(row);
+    }
+    return rows;
+  }
+
+  AxoTask? _taskFor(String taskId) {
+    for (final task in _tasks) {
+      if (task.taskId == taskId) return task;
+    }
+    return null;
+  }
+
+  Future<void> _changeStatus(TaskStatusRow row, TaskStatus status) async {
+    try {
+      final saved = row.isRemote
+          ? await widget.api.updateStatus(
+              recordId: row.recordId!,
+              status: status,
+            )
+          : await widget.api.createStatus(
+              deviceId: widget.device.id,
+              row: row,
+              status: status,
+            );
+      if (!mounted) return;
+      setState(() {
+        _statuses = [
+          for (final existing in _statuses)
+            if (existing.taskId == saved.taskId) saved else existing,
+          if (!_statuses.any((r) => r.taskId == saved.taskId)) saved,
+        ];
+      });
+      showInfoSnack(context, S.statusChanged(row.title, status));
+    } on AxoApiException catch (error) {
+      if (!mounted) return;
+      showErrorSnack(context, error);
+    } catch (error) {
+      if (!mounted) return;
+      showErrorSnack(context, S.updateFailed(row.title, error));
+    }
+  }
+
+  Future<void> _openTaskActions(TaskStatusRow row) async {
+    final task = _taskFor(row.taskId);
+    final action = await showModalBottomSheet<_TaskAction>(
+      context: context,
+      builder: (context) => SafeArea(
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ListTile(
+                leading: TaskGlyph(row.icon, size: 22),
+                title: Text(row.title),
+                subtitle: Text(S.pointsLine(row.points, row.status)),
+              ),
+              const Divider(height: 1),
+              ListTile(
+                key: const Key('action-verify'),
+                leading: const Icon(
+                  Icons.verified_rounded,
+                  color: AxoColors.mintDark,
+                ),
+                title: Text(S.markVerified),
+                enabled: row.status != TaskStatus.verified,
+                onTap: () => Navigator.of(context).pop(_TaskAction.verify),
+              ),
+              ListTile(
+                key: const Key('action-ready'),
+                leading: const Icon(Icons.flag_rounded, color: AxoColors.ink),
+                title: Text(S.markReady),
+                enabled: row.status != TaskStatus.submitted,
+                onTap: () => Navigator.of(context).pop(_TaskAction.ready),
+              ),
+              ListTile(
+                key: const Key('action-pending'),
+                leading: const Icon(Icons.undo_rounded),
+                title: Text(S.backToPending),
+                enabled: row.status != TaskStatus.pending,
+                onTap: () => Navigator.of(context).pop(_TaskAction.pending),
+              ),
+              if (task != null)
+                ListTile(
+                  key: const Key('action-edit'),
+                  leading: const Icon(Icons.edit_rounded),
+                  title: Text(S.editTask),
+                  onTap: () => Navigator.of(context).pop(_TaskAction.edit),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (!mounted || action == null) return;
+    switch (action) {
+      case _TaskAction.verify:
+        await _changeStatus(row, TaskStatus.verified);
+      case _TaskAction.ready:
+        await _changeStatus(row, TaskStatus.submitted);
+      case _TaskAction.pending:
+        await _changeStatus(row, TaskStatus.pending);
+      case _TaskAction.edit:
+        if (task != null) await _editTask(task);
+    }
+  }
+
+  Future<void> _editTask(AxoTask task) async {
+    final changed = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        builder: (_) => TaskEditorScreen(
+          api: widget.api,
+          deviceId: widget.device.id,
+          task: task,
+        ),
+      ),
+    );
+    if (changed == true) await _load();
+  }
+
+  Future<void> _addTask() async {
+    if (_loading) return;
+    final changed = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        builder: (_) => TaskEditorScreen(
+          api: widget.api,
+          deviceId: widget.device.id,
+          defaultDay: _today,
+        ),
+      ),
+    );
+    if (changed == true) await _load();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final rows = _todayRows;
+    final mandatory = [
+      for (final row in rows)
+        if (!row.optional) row,
+    ];
+    final optional = [
+      for (final row in rows)
+        if (row.optional) row,
+    ];
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(widget.device.name),
+        actions: [
+          IconButton(
+            key: const Key('add-task'),
+            tooltip: S.addTask,
+            onPressed: _addTask,
+            icon: const Icon(Icons.add_circle_outline_rounded),
+          ),
+        ],
+      ),
+      body: RefreshIndicator(
+        onRefresh: _load,
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 32),
+          children: [
+            _Header(
+              device: widget.device,
+              state: _state,
+              today: _days.where((day) => day.day == _today).firstOrNull,
+            ),
+            if (_error != null) ...[
+              const SizedBox(height: 16),
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Text(_error!),
+                ),
+              ),
+            ],
+            const SizedBox(height: 20),
+            if (_loading)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 40),
+                child: Center(child: CircularProgressIndicator()),
+              )
+            else ...[
+              _Section(
+                title: S.mandatory,
+                emptyText: S.nothingMandatory,
+                rows: mandatory,
+                onTap: _openTaskActions,
+              ),
+              const SizedBox(height: 20),
+              _Section(
+                title: S.optional,
+                emptyText: S.noOptionalTasks,
+                rows: optional,
+                onTap: _openTaskActions,
+              ),
+              const SizedBox(height: 26),
+              Text(
+                S.last7Days,
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+              ),
+              const SizedBox(height: 10),
+              HistoryStrip(days: _days),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+enum _TaskAction { verify, ready, pending, edit }
+
+class _Section extends StatelessWidget {
+  const _Section({
+    required this.title,
+    required this.emptyText,
+    required this.rows,
+    required this.onTap,
+  });
+
+  final String title;
+  final String emptyText;
+  final List<TaskStatusRow> rows;
+  final ValueChanged<TaskStatusRow> onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          title,
+          style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
+        ),
+        const SizedBox(height: 8),
+        if (rows.isEmpty)
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Text(
+                emptyText,
+                style: const TextStyle(color: AxoColors.muted),
+              ),
+            ),
+          )
+        else
+          Card(
+            clipBehavior: Clip.antiAlias,
+            child: Column(
+              children: [
+                for (var index = 0; index < rows.length; index++) ...[
+                  if (index > 0) const Divider(height: 1),
+                  _TaskTile(row: rows[index], onTap: () => onTap(rows[index])),
+                ],
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+class _TaskTile extends StatelessWidget {
+  const _TaskTile({required this.row, required this.onTap});
+
+  final TaskStatusRow row;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      key: Key('task-${row.taskId}'),
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        child: Row(
+          children: [
+            TaskGlyph(row.icon, size: 22),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(
+                row.title,
+                style: const TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+            Text(
+              S.pointsShort(row.points),
+              style: const TextStyle(fontSize: 13, color: AxoColors.muted),
+            ),
+            const SizedBox(width: 10),
+            StatusChip(row.status),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _Header extends StatelessWidget {
+  const _Header({required this.device, this.state, this.today});
+
+  final ChildDevice device;
+  final DeviceState? state;
+  final DayRecord? today;
+
+  @override
+  Widget build(BuildContext context) {
+    final points = state?.points ?? 0;
+    return Container(
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          colors: [AxoColors.pink, AxoColors.blush],
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+        ),
+        borderRadius: BorderRadius.circular(26),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              PlatformGlyph(device),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      device.name,
+                      style: const TextStyle(
+                        fontSize: 20,
+                        fontWeight: FontWeight.w800,
+                        color: AxoColors.ink,
+                      ),
+                    ),
+                    Text(
+                      S.platformLabel(device.platform),
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: AxoColors.ink,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Row(
+                children: [
+                  const Icon(
+                    Icons.star_rounded,
+                    size: 26,
+                    color: AxoColors.ink,
+                  ),
+                  const SizedBox(width: 4),
+                  Text(
+                    '$points',
+                    key: const Key('child-points'),
+                    style: const TextStyle(
+                      fontSize: 26,
+                      fontWeight: FontWeight.w800,
+                      color: AxoColors.ink,
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 10,
+            runSpacing: 6,
+            children: [
+              if (state != null)
+                _HeaderPill(
+                  icon: Icons.favorite_rounded,
+                  label: S.moodLine(state!.axoBond),
+                ),
+              if (state?.axoBond != null)
+                _HeaderPill(
+                  icon: Icons.link_rounded,
+                  label: S.bond(state!.axoBond!),
+                ),
+              if (today != null)
+                _HeaderPill(
+                  icon: Icons.task_alt_rounded,
+                  label: S.todayProgress(today!.completed, today!.total),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _HeaderPill extends StatelessWidget {
+  const _HeaderPill({required this.icon, required this.label});
+
+  final IconData icon;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: 0.65),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 14, color: AxoColors.ink),
+          const SizedBox(width: 5),
+          Text(
+            label,
+            style: const TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w700,
+              color: AxoColors.ink,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
