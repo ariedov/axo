@@ -98,6 +98,8 @@ lib/util/                  date helpers, uuid v4
 
 ## Notes
 
+- App icons live in `assets/icon/`; regenerate the Android, iOS and web sets
+  with `dart run flutter_launcher_icons`.
 - Session persistence uses the PocketBase SDK's `AsyncAuthStore` over
   `shared_preferences` (key `pb_auth`).
 - This Flutter (3.50) deprecates `package:flutter/material.dart` in favour of
