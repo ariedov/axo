@@ -17,6 +17,10 @@ class AudioService {
 
   static final instance = AudioService._();
 
+  /// Keep every sound unobtrusive; the app plays over a quiet room.
+  static const effectVolume = 0.1;
+  static const musicVolume = 0.1;
+
   final Map<SoundEffect, AudioPlayer> _effects = {};
   AudioPlayer? _music;
   String? _musicPath;
@@ -50,7 +54,10 @@ class AudioService {
     } catch (_) {}
   }
 
-  Future<void> playMusic(String assetPath, {double volume = 1}) async {
+  Future<void> playMusic(
+    String assetPath, {
+    double volume = musicVolume,
+  }) async {
     final player = _music ??= AudioPlayer();
     try {
       await player.setReleaseMode(ReleaseMode.loop);
@@ -99,6 +106,7 @@ class AudioService {
 
   Future<AudioPlayer> _playerFor(SoundEffect effect) async {
     final player = _effects.putIfAbsent(effect, AudioPlayer.new);
+    await player.setVolume(effectVolume);
     if (player.source != null) return player;
     await player.setReleaseMode(ReleaseMode.stop);
     await player.setSource(AssetSource(_paths[effect]!));

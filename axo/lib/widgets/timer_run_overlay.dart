@@ -96,7 +96,7 @@ class _TimerRunOverlayState extends State<TimerRunOverlay> {
     }
     await AudioService.instance.playMusic(
       AppConfig.timerMusic,
-      volume: store.timerMusicMuted ? 0 : 1,
+      volume: store.timerMusicMuted ? 0 : AudioService.musicVolume,
     );
     if (active.status == TimerStatus.paused) {
       await AudioService.instance.pauseMusic();
@@ -107,7 +107,9 @@ class _TimerRunOverlayState extends State<TimerRunOverlay> {
     final store = HabitScope.of(context);
     final muted = !store.timerMusicMuted;
     await store.setTimerMusicMuted(muted);
-    await AudioService.instance.setMusicVolume(muted ? 0 : 1);
+    await AudioService.instance.setMusicVolume(
+      muted ? 0 : AudioService.musicVolume,
+    );
     if (mounted) setState(() {});
   }
 
