@@ -422,13 +422,35 @@ void main() {
     expect(find.byKey(const Key('child-menu')), findsOneWidget);
   });
 
-  testWidgets('confirming unlinks the child and marks the screen', (
+  testWidgets('confirming unlinks the child and goes back to the list', (
     tester,
   ) async {
     final api = FakeAxoApi(
       devices: const [ChildDevice(id: 'dev1', name: 'Mia', platform: 'android')],
     );
-    await tester.pumpWidget(_wrap(api));
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildAxoTheme(),
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: Center(
+              child: FilledButton(
+                key: const Key('open-child'),
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) =>
+                        ChildScreen(api: api, device: api.devices.single),
+                  ),
+                ),
+                child: const Text('open'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('open-child')));
     await tester.pumpAndSettle();
 
     await tester.tap(find.byKey(const Key('child-menu')));
@@ -439,10 +461,11 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(api.unlinkedDeviceIds, ['dev1']);
-    expect(find.byKey(const Key('child-unlinked')), findsOneWidget);
-    expect(find.text('Mia is unlinked.'), findsOneWidget);
-    // Nothing left to unlink.
+    // The child is out of the list, so its screen closes instead of sitting
+    // there half alive.
+    expect(find.byKey(const Key('open-child')), findsOneWidget);
     expect(find.byKey(const Key('child-menu')), findsNothing);
+    expect(find.byKey(const Key('child-unlinked')), findsNothing);
   });
 
   testWidgets('an unlinked child says so and keeps its history', (

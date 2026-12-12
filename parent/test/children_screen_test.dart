@@ -86,6 +86,77 @@ void main() {
     expect(find.textContaining('Last upload 12 Dec, 08:05'), findsOneWidget);
   });
 
+  testWidgets('leaves unlinked children out of the list', (tester) async {
+    final api = FakeAxoApi(
+      devices: [
+        const ChildDevice(id: 'dev1', name: 'Mia', platform: 'android'),
+        ChildDevice(
+          id: 'dev2',
+          name: 'Theo',
+          platform: 'android',
+          unlinkedAt: DateTime.utc(2026, 12, 12, 20, 30),
+        ),
+      ],
+    );
+
+    await tester.pumpWidget(_wrap(api));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('child-card-dev1')), findsOneWidget);
+    expect(find.byKey(const Key('child-card-dev2')), findsNothing);
+    expect(find.text('Theo'), findsNothing);
+    // Not the empty state either: one child is still linked.
+    expect(find.byKey(const Key('link-child-cta')), findsNothing);
+  });
+
+  testWidgets('a family whose only child was unlinked gets the empty state', (
+    tester,
+  ) async {
+    final api = FakeAxoApi(
+      devices: [
+        ChildDevice(
+          id: 'dev1',
+          name: 'Mia',
+          platform: 'android',
+          unlinkedAt: DateTime.utc(2026, 12, 12, 20, 30),
+        ),
+      ],
+    );
+
+    await tester.pumpWidget(_wrap(api));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('child-card-dev1')), findsNothing);
+    expect(find.text('No children linked yet'), findsOneWidget);
+    expect(find.byKey(const Key('link-child-cta')), findsOneWidget);
+  });
+
+  testWidgets('unlinking from a card drops it from the list', (tester) async {
+    final api = FakeAxoApi(
+      devices: const [
+        ChildDevice(id: 'dev1', name: 'Mia', platform: 'android'),
+        ChildDevice(id: 'dev2', name: 'Theo', platform: 'android'),
+      ],
+    );
+
+    await tester.pumpWidget(_wrap(api));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('child-card-dev1')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('child-menu')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('unlink-child')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('unlink-child-confirm')));
+    await tester.pumpAndSettle();
+
+    expect(api.unlinkedDeviceIds, ['dev1']);
+    expect(find.byKey(const Key('child-card-dev1')), findsNothing);
+    expect(find.byKey(const Key('child-card-dev2')), findsOneWidget);
+    expect(find.text('Mia is unlinked.'), findsOneWidget);
+  });
+
   testWidgets('empty state offers the link CTA', (tester) async {
     final api = FakeAxoApi();
     await tester.pumpWidget(_wrap(api));

@@ -45,7 +45,13 @@ class _ChildrenScreenState extends State<ChildrenScreen> {
     });
     try {
       final family = await widget.api.fetchFamily();
-      final devices = await widget.api.fetchDevices();
+      // An unlinked child is no longer part of the family, so it does not get
+      // a card. Its record stays on the server, which is how a re-linked phone
+      // finds the same history again.
+      final devices = [
+        for (final device in await widget.api.fetchDevices())
+          if (!device.isUnlinked) device,
+      ];
       final today = dayKey(DateTime.now());
       final cards = await Future.wait([
         for (final device in devices)
@@ -95,13 +101,15 @@ class _ChildrenScreenState extends State<ChildrenScreen> {
   }
 
   Future<void> _openChild(_ChildCard card) async {
-    await Navigator.of(context).push(
+    final unlinkedName = await Navigator.of(context).push<String>(
       MaterialPageRoute(
         builder: (_) => ChildScreen(api: widget.api, device: card.device),
       ),
     );
     if (!mounted) return;
     await _load();
+    if (!mounted || unlinkedName == null) return;
+    showInfoSnack(context, S.childUnlinked(unlinkedName));
   }
 
   Future<void> _signOut() async {

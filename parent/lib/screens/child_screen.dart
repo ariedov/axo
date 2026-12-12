@@ -386,8 +386,9 @@ class _ChildScreenState extends State<ChildScreen> {
     try {
       final unlinked = await widget.api.unlinkDevice(_device.id);
       if (!mounted) return;
-      setState(() => _device = unlinked);
-      showInfoSnack(context, S.childUnlinked(unlinked.name));
+      // The child drops out of the list, so this screen has nothing left to
+      // show: go back and let the list say what happened.
+      Navigator.of(context).pop(unlinked.name);
     } on AxoApiException catch (error) {
       if (!mounted) return;
       showErrorSnack(context, error);
