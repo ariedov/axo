@@ -27,13 +27,15 @@ class ActivityCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Only rows we can place on today count: a row without a usable date is
+    // not evidence of play today.
     final todayPlays = [
       for (final play in plays)
-        if (play.day == null || play.day == today) play,
+        if (play.day == today) play,
     ];
     final todayTimers = [
       for (final timer in timers)
-        if (timer.day == null || timer.day == today) timer,
+        if (timer.day == today) timer,
     ];
 
     // Rounds per game, most played first — the order the tally reads in.
