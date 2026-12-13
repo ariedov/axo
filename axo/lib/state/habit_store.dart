@@ -1955,6 +1955,11 @@ class HabitStore extends ChangeNotifier {
   /// background) or from the sync pull. First arrival shows it; the id ledger
   /// stops every later copy of the same event.
   void receiveParentEvent(ParentEvent event) {
+    // A parent that unlinked this phone (or the phone that unlinked itself)
+    // must not keep receiving their actions: the server stops pushing on revoke,
+    // and this guard covers events already in flight or pulled without a live
+    // link.
+    if (!isLinked || syncRevoked) return;
     if (event.id.isEmpty || seenParentEvents.contains(event.id)) return;
     _rememberParentEvent(event.id);
     if (appInForeground) {
@@ -2009,15 +2014,16 @@ class HabitStore extends ChangeNotifier {
     return applied;
   }
 
-  /// Registered on for this phone's FCM token with the parent backend so parent
-  /// actions can push. Best-effort: a failed registration is retried on the
-  /// next launch or token refresh, and the sync pull never depends on it.
-  Future<void> registerPushToken(String token) async {
-    if (!isLinked || syncRevoked || token.isEmpty) return;
+  /// Registers this phone's FCM token with the parent backend so parent
+  /// actions can push. Returns whether the registration landed; the caller
+  /// retries when it did not, so a transient failure at link time is not lost
+  /// for the whole session. The sync pull never depends on it.
+  Future<bool> registerPushToken(String token) async {
+    if (!isLinked || syncRevoked || token.isEmpty) return false;
     final server = sync.serverUri;
-    if (server == null) return;
+    if (server == null) return false;
     final deviceToken = await syncRepo.readToken();
-    if (deviceToken == null || deviceToken.isEmpty) return;
+    if (deviceToken == null || deviceToken.isEmpty) return false;
     final api = apiFactory(server);
     try {
       await api.registerPush(
@@ -2025,8 +2031,9 @@ class HabitStore extends ChangeNotifier {
         pushToken: token,
         platform: syncPlatformName(),
       );
+      return true;
     } on AxoApiException {
-      // Registration is best-effort; the next launch tries again.
+      return false;
     } finally {
       api.close();
     }

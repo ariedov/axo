@@ -188,6 +188,8 @@ class _AxolotlAppState extends State<AxolotlApp> with WidgetsBindingObserver {
   StreamSubscription<String>? _pushTokenSubscription;
   PushMessaging? _push;
   String? _registeredPushToken;
+  Timer? _pushRetryTimer;
+  var _pushRetryCount = 0;
   bool _pushAttempted = false;
   bool _linkDialogOpen = false;
   bool _dayBonusDialogOpen = false;
@@ -219,6 +221,7 @@ class _AxolotlAppState extends State<AxolotlApp> with WidgetsBindingObserver {
     unawaited(_linkSubscription?.cancel());
     unawaited(_pushSubscription?.cancel());
     unawaited(_pushTokenSubscription?.cancel());
+    _pushRetryTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -257,7 +260,9 @@ class _AxolotlAppState extends State<AxolotlApp> with WidgetsBindingObserver {
   }
 
   /// Fetches the FCM token and hands it to the store to register, once per
-  /// token. Linking again or a rotation resets [_registeredPushToken].
+  /// token. Linking again or a rotation resets [_registeredPushToken]. A failed
+  /// registration is retried a few times with a backoff, so a blip at link time
+  /// is not silently left dead for the whole session.
   Future<void> _registerPushToken() async {
     final push = _push;
     if (push == null || !widget.store.isLinked || widget.store.syncRevoked) {
@@ -270,8 +275,24 @@ class _AxolotlAppState extends State<AxolotlApp> with WidgetsBindingObserver {
       return;
     }
     if (token == null || token.isEmpty || token == _registeredPushToken) return;
-    _registeredPushToken = token;
-    await widget.store.registerPushToken(token);
+    final ok = await widget.store.registerPushToken(token);
+    if (!mounted) return;
+    if (ok) {
+      _registeredPushToken = token;
+      _pushRetryCount = 0;
+      return;
+    }
+    // Failed: remember nothing (so a rotation or link still re-registers) and
+    // retry a handful of times, then leave it for the next link or token
+    // refresh if the backend is still unreachable.
+    if (_pushRetryCount < 5) {
+      _pushRetryCount++;
+      _pushRetryTimer?.cancel();
+      _pushRetryTimer = Timer(
+        Duration(seconds: 30 * _pushRetryCount),
+        () => unawaited(_registerPushToken()),
+      );
+    }
   }
 
   /// Pairing starts in the parent app: its QR code opens `axo://connect`.

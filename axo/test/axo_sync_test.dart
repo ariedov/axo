@@ -60,12 +60,17 @@ class FakeBackend {
     this.claimStatus = 200,
     this.changesStatus = 200,
     this.uploadStatus = 200,
+    this.pushStatus = 200,
     this.changes,
   });
 
   int claimStatus;
   int changesStatus;
   int uploadStatus;
+
+  /// Status the `/push/register` endpoint answers with, so a test can make a
+  /// registration fail and check the retry / result flow.
+  int pushStatus;
   Map<String, dynamic>? changes;
 
   /// Holds the `/changes` answer until completed, so a test can look at the
@@ -128,6 +133,13 @@ class FakeBackend {
       case '/api/axo/push/register':
         if (request.headers['Authorization'] != 'Bearer axo_test') {
           return http.Response('{"message":"denied"}', 401, headers: _json);
+        }
+        if (pushStatus != 200) {
+          return http.Response(
+            '{"message":"nope"}',
+            pushStatus,
+            headers: _json,
+          );
         }
         final body = jsonDecode(request.body) as Map<String, dynamic>;
         pushRegistrations.add(body);
@@ -1028,6 +1040,39 @@ void main() {
       expect(store.seenParentEvents, ['p1']);
     });
 
+    test('a push after the parent unlinked the phone is dropped', () async {
+      final reminders = InMemoryReminderScheduler();
+      final store = buildLinked(FakeBackend(), reminders: reminders);
+      await store.load();
+
+      await store.unlinkDevice();
+
+      // Even though the linked snapshot is clear, a push already in flight
+      // must not surface after the link is gone.
+      store.receiveParentEvent(
+        ParentEvent(id: 'p1', kind: ParentEvent.kindTaskAdded),
+      );
+
+      expect(store.pendingParentEvents, isEmpty);
+      expect(reminders.shownNow, isEmpty);
+      expect(store.seenParentEvents, isEmpty);
+    });
+
+    test('a push after a server revoke is dropped', () async {
+      final store = buildLinked(FakeBackend());
+      await store.load();
+
+      // The server refused this phone's last sync, so the link is revoked.
+      store.syncFailure = AxoSyncFailure.unauthorized;
+
+      store.receiveParentEvent(
+        ParentEvent(id: 'p1', kind: ParentEvent.kindTaskAdded),
+      );
+
+      expect(store.pendingParentEvents, isEmpty);
+      expect(store.seenParentEvents, isEmpty);
+    });
+
     test('registerPushToken sends the FCM token to the backend', () async {
       final backend = FakeBackend();
       final store = buildLinked(backend);
@@ -1047,6 +1092,17 @@ void main() {
 
       await store.registerPushToken('fcm-token-123');
 
+      expect(backend.pushRegistrations, isEmpty);
+    });
+
+    test('registerPushToken reports a failed registration', () async {
+      final backend = FakeBackend()..pushStatus = 503;
+      final store = buildLinked(backend);
+      await store.load();
+
+      final ok = await store.registerPushToken('fcm-token-123');
+
+      expect(ok, isFalse);
       expect(backend.pushRegistrations, isEmpty);
     });
 

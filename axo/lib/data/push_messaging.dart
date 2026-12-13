@@ -1,10 +1,12 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'app_language.dart';
+import 'axo_sync_repository.dart';
 import 'language_repository.dart';
 import 'local_reminders.dart';
 import 'parent_event.dart';
@@ -39,6 +41,13 @@ Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
   if (event.id.isEmpty) return;
 
   final prefs = await SharedPreferences.getInstance();
+
+  // A phone that is no longer linked must not surface parent actions: the
+  // server stops pushing when a parent unlinks, and this re-checks the link
+  // for anything already in flight when it arrives.
+  final syncSnapshot = _restoreSyncSnapshot(prefs);
+  if (!syncSnapshot.isLinked) return;
+
   S.language =
       AppLanguage.tryParse(prefs.getString(LocalLanguageRepository.key)) ??
       AppLanguage.uk;
@@ -72,10 +81,23 @@ class FirebasePushMessaging implements PushMessaging {
 
   static bool _backgroundHandlerRegistered = false;
 
-  @override
-  Future<String?> getToken() async {
+  /// Firebase is initialized once per process; a registration retry calls
+  /// [getToken] again, and re-initializing every time would only repeat work.
+  static Future<bool> _initialized = _init();
+
+  static Future<bool> _init() async {
     try {
       await Firebase.initializeApp();
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  @override
+  Future<String?> getToken() async {
+    if (!await _initialized) return null;
+    try {
       await FirebaseMessaging.instance.requestPermission(
         alert: true,
         badge: true,
@@ -94,6 +116,21 @@ class FirebasePushMessaging implements PushMessaging {
 
   @override
   Stream<String> get tokenRefresh => FirebaseMessaging.instance.onTokenRefresh;
+}
+
+/// The stored link snapshot for the background handler, or an unlinked one when
+/// nothing is stored. Lets the background isolate re-check that the phone is
+/// still linked before showing a parent action.
+AxoSyncSnapshot _restoreSyncSnapshot(SharedPreferences prefs) {
+  final raw = prefs.getString(LocalAxoSyncRepository.key);
+  if (raw == null || raw.isEmpty) return const AxoSyncSnapshot();
+  try {
+    return AxoSyncSnapshot.fromJson(
+      jsonDecode(raw) as Map<String, dynamic>,
+    );
+  } catch (_) {
+    return const AxoSyncSnapshot();
+  }
 }
 
 /// Test double: never touches the platform, but can be told to emit a token or
