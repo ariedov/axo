@@ -1,6 +1,7 @@
 package server_test
 
 import (
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
@@ -11,6 +12,65 @@ import (
 	"github.com/pocketbase/pocketbase/tests"
 	"github.com/pocketbase/pocketbase/tools/types"
 )
+
+// An unlinked phone must not keep receiving parent actions: its push
+// subscription and the events still waiting for it are removed.
+func TestParentUnlinkCutsOffPush(t *testing.T) {
+	f := newFixture(t)
+
+	// The kid registered for push and has a pending event (a strike) waiting.
+	f.run(t, "kid registers push", tests.ApiScenario{
+		Method:          http.MethodPost,
+		URL:             "/api/axo/push/register",
+		Headers:         f.kidAuth("a"),
+		Body:            strings.NewReader(`{"token":"fcm_token","platform":"android"}`),
+		ExpectedStatus:  200,
+		ExpectedContent: []string{`"registered":true`},
+	})
+
+	// Register + give a strike, so there is an un-acked push_events row.
+	f.run(t, "parent gives a strike", tests.ApiScenario{
+		Method:          http.MethodPost,
+		URL:             "/api/collections/strike_commands/records",
+		Headers:         f.auth("a"),
+		Body:            strings.NewReader(fmt.Sprintf(`{"device":%q,"action":"add"}`, f.devices["a"].Id)),
+		ExpectedStatus:  200,
+	})
+
+	subs, _ := f.app.FindRecordsByFilter("push_subscriptions", "device = {:d}",
+		"", 0, 0, dbx.Params{"d": f.devices["a"].Id})
+	if len(subs) != 1 {
+		t.Fatalf("want one subscription before unlink, got %d", len(subs))
+	}
+	if len(f.events(t, "a")) == 0 {
+		t.Fatal("want a pending event before unlink")
+	}
+
+	revoke := tests.ApiScenario{
+		Name:                  "a parent unlinks the child",
+		Method:                http.MethodPost,
+		URL:                   "/api/axo/link/revoke",
+		Headers:               map[string]string{"Authorization": f.tokens["a"], "Content-Type": "application/json"},
+		Body:                  strings.NewReader(`{"device":"` + f.devices["a"].Id + `"}`),
+		ExpectedStatus:        200,
+		ExpectedContent:       []string{`"deviceId":"` + f.devices["a"].Id + `"`, `"unlinkedAt":"`},
+		TestAppFactory:        func(t testing.TB) *tests.TestApp { return f.app },
+		DisableTestAppCleanup: true,
+	}
+	revoke.Test(t)
+
+	subs, err := f.app.FindRecordsByFilter("push_subscriptions", "device = {:d}",
+		"", 0, 0, dbx.Params{"d": f.devices["a"].Id})
+	if err != nil {
+		t.Fatalf("re-read subscriptions: %v", err)
+	}
+	if len(subs) != 0 {
+		t.Fatalf("want no push subscriptions after unlink, got %d", len(subs))
+	}
+	if len(f.events(t, "a")) != 0 {
+		t.Fatalf("want no pending events after unlink, got %d", len(f.events(t, "a")))
+	}
+}
 
 // A parent unlinking a child takes the phone's token away but keeps everything
 // the child already sent, so the family never loses history to a mis-tap.

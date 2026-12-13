@@ -130,3 +130,55 @@ func TestKidUploadTakesBackAnOlderParentRow(t *testing.T) {
 		t.Fatalf("updatedBy = %q, want kid", row.GetString("updatedBy"))
 	}
 }
+
+// A parent-created task is protected too, the same way statuses are: a kid
+// export made before the parent's rename must not take the title back.
+func TestKidUploadKeepsAParentTaskEditMadeAfterTheExport(t *testing.T) {
+	f := newFixture(t)
+
+	// The kid uploaded the task first (source kid), then the parent renamed it
+	// after that export was made, so the export is stale relative to the edit.
+	f.create(t, "tasks", map[string]any{
+		"device": f.devices["a"].Id, "taskId": "brush", "title": "Brush",
+		"points": 2, "icon": "star", "source": "kid", "archived": false,
+	})
+	record := f.taskRow(t, "a", "brush")
+	record.Set("title", "Brush teeth")
+	record.Set("points", 5)
+	record.Set("source", "parent")
+	if err := f.app.Save(record); err != nil {
+		t.Fatalf("parent renames the task: %v", err)
+	}
+
+	f.upload(t, "a", exportWithStatuses("2026-12-12T08:30:00Z", map[string]string{
+		"brush": "pending",
+	}))
+
+	row := f.taskRow(t, "a", "brush")
+	if row.GetString("title") != "Brush teeth" {
+		t.Fatalf("title = %q, want the parent's title", row.GetString("title"))
+	}
+	if row.GetInt("points") != 5 {
+		t.Fatalf("points = %d, want the parent's 5", row.GetInt("points"))
+	}
+}
+
+// Once the export is newer than the parent's edit, the phone owns the task
+// definition again: it has seen the rename and moved on from it.
+func TestKidUploadTakesBackAnOlderParentTask(t *testing.T) {
+	f := newFixture(t)
+
+	f.create(t, "tasks", map[string]any{
+		"device": f.devices["a"].Id, "taskId": "brush", "title": "Parent name",
+		"points": 9, "icon": "star", "source": "parent", "archived": false,
+	})
+
+	f.upload(t, "a", exportWithStatuses("2099-01-01T02:00:00Z", map[string]string{
+		"brush": "pending",
+	}))
+
+	row := f.taskRow(t, "a", "brush")
+	if row.GetString("title") != "brush" {
+		t.Fatalf("title = %q, want the newer kid title", row.GetString("title"))
+	}
+}

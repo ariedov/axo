@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/pocketbase/dbx"
 	"github.com/pocketbase/pocketbase/core"
 	"github.com/pocketbase/pocketbase/tools/types"
 )
@@ -242,11 +243,55 @@ func (s *Server) handleRevokeLink(e *core.RequestEvent) error {
 			return e.InternalServerError("could not unlink the child", nil)
 		}
 	}
+	// A detached phone must not keep receiving parent actions: drop its push
+	// subscription and the events still waiting for it. If the same phone
+	// re-links, it registers a fresh subscription and pulls whatever happened
+	// after that.
+	if err := s.cutOffPush(device.Id); err != nil {
+		return e.InternalServerError("could not cut the child off from push", map[string]any{"reason": err.Error()})
+	}
 	return e.JSON(http.StatusOK, revokeResponse{
 		DeviceID:   device.Id,
 		DeviceName: device.GetString("name"),
 		UnlinkedAt: device.GetDateTime("unlinkedAt").Time().UTC().Format(time.RFC3339),
 	})
+}
+
+// cutOffPush removes a device's push subscriptions and clears the events that
+// were still waiting to be acked. Called when a parent unlinks a child, so a
+// detached phone stops receiving parent actions about that child.
+func (s *Server) cutOffPush(deviceID string) error {
+	subs, err := s.app.FindRecordsByFilter(
+		"push_subscriptions",
+		"device = {:device}",
+		"",
+		0, 0,
+		dbx.Params{"device": deviceID},
+	)
+	if err != nil {
+		return err
+	}
+	for _, sub := range subs {
+		if err := s.app.Delete(sub); err != nil {
+			return err
+		}
+	}
+	events, err := s.app.FindRecordsByFilter(
+		"push_events",
+		`device = {:device} && ackedAt = ""`,
+		"",
+		0, 0,
+		dbx.Params{"device": deviceID},
+	)
+	if err != nil {
+		return err
+	}
+	for _, event := range events {
+		if err := s.app.Delete(event); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // handleLinkPage is what a phone camera opens: it bounces the browser into the

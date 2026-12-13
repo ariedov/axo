@@ -121,9 +121,10 @@ Returns `tasks`, `taskStatuses` and `days` rows updated after `since` (all rows
 when `since` is omitted), the child's `strikes` commands that are still pending,
 any parent `events` still waiting to be acked, plus `serverTime` and the current
 `state`. Apply those before exporting, otherwise a stale export can undo a
-verification the parent made in the last few minutes. The server already
-protects parent edits newer than the upload's `exportedAt`, but the task list
-itself should be applied client-side.
+verification the parent made in the last few minutes. The server protects
+parent edits newer than the upload's `exportedAt`: both task definitions
+(`source == "parent"`, for a rename or reprice the parent just made) and status
+rows (`updatedBy == "parent"`) are kept over an upload that predates them.
 
 `events` is the outbox of parent actions (new/edited/archived tasks, a task
 marked ready or verified, a strike) that the phone has not acked yet. Each row
@@ -310,11 +311,14 @@ Authorization: <parent token>
 
 `200 OK` → `{"deviceId","deviceName","unlinkedAt"}`. The phone's token stops
 working, so its next upload, pull or `GET /api/axo/device/me` answers `401`.
-Nothing the child already sent is deleted: days, tasks, statuses, goals, plays,
-timers, strikes and points stay in the family, and the parent app keeps showing
-the child with `unlinkedAt` set. A new link code puts the same phone back on the
-same record (see the `device` field of the claim above). Unlinking twice is
-harmless and keeps the first `unlinkedAt`.
+The device's push subscription is removed and its pending `push_events` are
+cleared, so a detached phone can no longer receive parent actions; if the same
+phone re-links, it registers a fresh subscription. Nothing the child already
+sent is deleted: days, tasks, statuses, goals, plays, timers, strikes and points
+stay in the family, and the parent app keeps showing the child with `unlinkedAt`
+set. A new link code puts the same phone back on the same record (see the
+`device` field of the claim above). Unlinking twice is harmless and keeps the
+first `unlinkedAt`.
 
 Errors: `404` for a device of another family (it answers exactly like a missing
 one).

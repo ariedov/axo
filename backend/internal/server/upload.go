@@ -262,6 +262,16 @@ func importTasks(tx core.App, device *core.Record, snap *axo.Snapshot, stats *im
 			// since renamed, repriced or archived.
 			continue
 		}
+		// The parent wins over an upload made before their change, the same way
+		// statuses are protected: otherwise the child's next export would undo
+		// a rename or reprice made seconds earlier. The child takes the task
+		// back once its export is newer than the parent's edit.
+		if !opts.Authoritative &&
+			!created &&
+			record.GetString("source") == "parent" &&
+			record.GetDateTime("updated").Time().After(snap.ExportedAt) {
+			continue
+		}
 		values := map[string]any{
 			"title":     def.Title,
 			"points":    def.Points,
