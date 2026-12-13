@@ -294,29 +294,48 @@ func (s *Server) pushTo(deviceID string, event *core.Record) {
 	}
 }
 
+// fcmDataFromFields builds the data-only FCM payload for a push event. Every
+// value must be a string (FCM rejects non-strings). `app: "axo"` is the marker
+// the phone's foreground and background handlers look for before accepting a
+// message, so an unrelated message on the same token never surfaces.
+func fcmDataFromFields(eventID, kind, taskID string, data map[string]any) map[string]string {
+	payload := map[string]string{
+		"app":   "axo",
+		"event": eventID,
+		"kind":  kind,
+	}
+	if taskID != "" {
+		payload["taskId"] = taskID
+	}
+	for key, value := range data {
+		switch value := value.(type) {
+		case string:
+			payload[key] = value
+		case float64:
+			payload[key] = fmt.Sprintf("%g", value)
+		case bool:
+			payload[key] = fmt.Sprintf("%t", value)
+		default:
+			payload[key] = fmt.Sprint(value)
+		}
+	}
+	return payload
+}
+
+func fcmData(event *core.Record) map[string]string {
+	return fcmDataFromFields(
+		event.Id,
+		event.GetString("kind"),
+		event.GetString("taskId"),
+		eventData(event),
+	)
+}
+
 func (s *Server) deliver(sub *core.Record, event *core.Record) {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 
-	data := map[string]string{
-		"event": event.Id,
-		"kind":  event.GetString("kind"),
-	}
-	if taskID := event.GetString("taskId"); taskID != "" {
-		data["taskId"] = taskID
-	}
-	for key, value := range eventData(event) {
-		switch value := value.(type) {
-		case string:
-			data[key] = value
-		case float64:
-			data[key] = fmt.Sprintf("%g", value)
-		case bool:
-			data[key] = fmt.Sprintf("%t", value)
-		default:
-			data[key] = fmt.Sprint(value)
-		}
-	}
+	data := fcmData(event)
 
 	if err := s.pusher.Send(ctx, sub.GetString("token"), data); err != nil {
 		switch {

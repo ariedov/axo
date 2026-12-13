@@ -1049,6 +1049,25 @@ void main() {
 
       expect(backend.pushRegistrations, isEmpty);
     });
+
+    test('parses an FCM data payload, whose values are all strings', () {
+      final event = ParentEvent.fromPushData({
+        'app': 'axo',
+        'event': 'evt9',
+        'kind': ParentEvent.kindTaskVerified,
+        'taskId': 'sweep',
+        'taskTitle': 'Полити квіти',
+        'day': '2026-12-12',
+        'points': '3',
+        'optional': 'false',
+      });
+      expect(event.id, 'evt9');
+      expect(event.kind, ParentEvent.kindTaskVerified);
+      expect(event.points, 3);
+      expect(event.taskTitle, 'Полити квіти');
+      expect(event.optional, isFalse);
+      expect(event.body, contains('3'));
+    });
   });
   group('days verified by a parent', () {
     const yesterday = '2026-12-11';

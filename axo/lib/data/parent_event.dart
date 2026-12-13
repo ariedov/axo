@@ -59,7 +59,8 @@ class ParentEvent {
 
   /// Parses the `data` map of an FCM message. Data-only push keeps the parent
   /// decision out of any notification payload: the app, not the push provider,
-  /// renders [title] and [body].
+  /// renders [title] and [body]. FCM delivers every value as a string, so
+  /// numeric fields are parsed rather than cast.
   factory ParentEvent.fromPushData(Map<String, dynamic> data) {
     return ParentEvent(
       id: data['event'] as String? ?? '',
@@ -67,7 +68,9 @@ class ParentEvent {
       taskId: data['taskId'] as String?,
       taskTitle: data['taskTitle'] as String?,
       day: data['day'] as String?,
-      points: (data['points'] as num?)?.toInt(),
+      points:
+          int.tryParse(data['points']?.toString() ?? '') ??
+          (data['points'] as num?)?.toInt(),
       by: data['by'] as String?,
       optional: data['optional'] == true || data['optional'] == 'true',
     );
