@@ -1,8 +1,5 @@
-import 'dart:async';
-
 import 'package:app/data/axo_sync_repository.dart';
 import 'package:app/main.dart';
-import 'package:app/widgets/sync_blocking_overlay.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -46,20 +43,11 @@ void main() {
     await settle(tester);
     // The app already pulled once on start.
     expect(backend.changeSince.length, 1);
-    expect(find.byKey(SyncBlockingOverlay.blockerKey), findsNothing);
-
-    final hold = Completer<void>();
-    backend.holdChanges = hold;
 
     await pullDown(tester);
-
-    // A pull runs the same pass as the start sync, so the cover is up again.
-    expect(backend.changeSince.length, 2);
-    expect(find.byKey(SyncBlockingOverlay.blockerKey), findsOneWidget);
-
-    hold.complete();
     await settle(tester);
-    expect(find.byKey(SyncBlockingOverlay.blockerKey), findsNothing);
+
+    expect(backend.changeSince.length, 2);
 
     store.dispose();
   });
@@ -84,7 +72,6 @@ void main() {
     await settle(tester);
 
     expect(backend.changeSince, isEmpty);
-    expect(find.byKey(SyncBlockingOverlay.blockerKey), findsNothing);
 
     store.dispose();
   });

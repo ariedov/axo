@@ -7028,7 +7028,7 @@ void main() {
     }
   });
 
-  testWidgets('task tile is one compact line and grows for a long title', (
+  testWidgets('task tile keeps its fixed height even for a long title', (
     tester,
   ) async {
     final clock = DateTime(2026, 8, 26, 9);
@@ -7058,16 +7058,17 @@ void main() {
     final shortTile = tester.getSize(tiles.at(0));
     final longTile = tester.getSize(tiles.at(1));
 
-    expect(shortTile.height, lessThan(80), reason: 'one line, not 128');
+    // The tile measures 128 for the card plus 12 of bottom gap.
+    expect(shortTile.height, TaskTile.height + 12);
     expect(
       longTile.height,
-      greaterThan(shortTile.height),
-      reason: 'a two-line title grows the card',
+      shortTile.height,
+      reason: 'a long title does not grow the card',
     );
     expect(
       tester.getSize(find.byType(CircleAvatar).first),
-      const Size(32, 32),
-      reason: 'compact status icon',
+      const Size(48, 48),
+      reason: 'full-size status icon',
     );
   });
 

@@ -39,7 +39,6 @@ import 'state/habit_store.dart';
 import 'theme.dart';
 import 'widgets/link_sync_text.dart';
 import 'widgets/settings_sheet.dart';
-import 'widgets/sync_blocking_overlay.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -443,12 +442,6 @@ class _AxolotlAppState extends State<AxolotlApp> with WidgetsBindingObserver {
               GlobalCupertinoLocalizations.delegate,
             ],
             theme: AppTheme.cute,
-            // A sync rewrites tasks under the child's fingers, so it covers the
-            // app while it merges instead of letting a tap race the merge.
-            builder: (context, child) => SyncBlockingOverlay(
-              blocking: widget.store.pulling,
-              child: child ?? const SizedBox.shrink(),
-            ),
             home: widget.store.needsOnboarding
                 ? const OnboardingScreen()
                 : const HomeScreen(),

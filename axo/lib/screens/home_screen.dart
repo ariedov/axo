@@ -279,8 +279,8 @@ class _HomeScreenState extends State<HomeScreen> {
 
   /// Pull-to-refresh: ask the parent's server for its answers and merge them.
   /// The merge is the same pass [HabitStore.syncNow] runs on start and on
-  /// resume, so the blocking cover shows while it runs; a refresh that does not
-  /// work out stays silent, exactly like the one in parent settings.
+  /// resume, and it never blocks the app; a refresh that does not work out
+  /// stays silent, exactly like the one in parent settings.
   Future<void> _refresh() async {
     final store = HabitScope.of(context);
     if (!store.isLinked) {

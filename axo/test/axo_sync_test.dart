@@ -1401,23 +1401,21 @@ void main() {
       store.dispose();
     });
 
-    test('pulling covers the app for the merge and lifts afterwards', () async {
+    test('a sync holds off another while it is in flight', () async {
       final backend = FakeBackend()..holdChanges = Completer<void>();
       final store = buildStore(
         syncRepo: _linkedRepo(),
         apiFactory: backend.api,
       );
       await store.load();
-      expect(store.pulling, isFalse);
+      expect(store.syncing, isFalse);
 
       final sync = store.syncNow();
       await Future<void>.delayed(Duration.zero);
-      expect(store.pulling, isTrue);
       expect(store.syncing, isTrue);
 
       backend.holdChanges!.complete();
       expect(await sync, isTrue);
-      expect(store.pulling, isFalse);
       expect(store.syncing, isFalse);
       store.dispose();
     });

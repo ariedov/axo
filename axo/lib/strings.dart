@@ -594,7 +594,6 @@ class S {
     'The server could not handle the request. Try again later.',
   );
   static String get linkSyncFailed => _t('Дані не надіслано', 'Data not sent');
-  static String get syncing => _t('Синхронізація…', 'Syncing…');
   static String get linkConnectTitle =>
       _t('Підключити до батьків?', 'Link to a parent?');
   static String linkConnectBody(String code, String host) => _t(

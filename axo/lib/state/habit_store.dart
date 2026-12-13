@@ -208,11 +208,6 @@ class HabitStore extends ChangeNotifier {
   bool syncing = false;
   AxoSyncFailure? syncFailure;
 
-  /// True while [syncNow] pulls and merges the parent's answers. The app covers
-  /// itself with a dialog for that stretch, so a tap cannot land on a task the
-  /// merge is rewriting.
-  bool pulling = false;
-
   /// Completed days the parent verified while the child was not looking. Each
   /// one gets the usual completion dialog, naming the day.
   final List<CompletedDayBonus> pendingDayBonuses = [];
@@ -1681,7 +1676,6 @@ class HabitStore extends ChangeNotifier {
   Future<bool> syncNow() async {
     if (syncing) return false;
     syncing = true;
-    pulling = true;
     syncFailure = null;
     notifyListeners();
     try {
@@ -1691,7 +1685,6 @@ class HabitStore extends ChangeNotifier {
       return await _syncOnce();
     } finally {
       syncing = false;
-      pulling = false;
       notifyListeners();
     }
   }
