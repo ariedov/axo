@@ -201,6 +201,9 @@ class _AxolotlAppState extends State<AxolotlApp> with WidgetsBindingObserver {
     widget.store.addListener(_offerPendingConnect);
     widget.store.addListener(_offerDayBonuses);
     widget.store.addListener(_offerParentEvents);
+    // Every linking path (deep link, scanner, pairing sheet) ends in
+    // connectDevice; registering the push token there covers them all.
+    widget.store.onLinked = _registerPushToken;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       unawaited(widget.store.syncReminders());
       unawaited(_listenForLinks());
@@ -385,8 +388,6 @@ class _AxolotlAppState extends State<AxolotlApp> with WidgetsBindingObserver {
       return;
     }
     final ok = await widget.store.connectDevice(request);
-    // A linked phone registers its FCM token so a parent action can push to it.
-    if (ok) unawaited(_registerPushToken());
     _messenger.currentState?.hideCurrentSnackBar();
     _messenger.currentState?.showSnackBar(
       SnackBar(

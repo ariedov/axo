@@ -350,6 +350,28 @@ void main() {
       expect(store.syncFailure, AxoSyncFailure.server);
     });
 
+    test(
+      'linking tells the app to register push, from any linking path',
+      () async {
+        final backend = FakeBackend();
+        final store = buildStore(
+          syncRepo: InMemoryAxoSyncRepository(),
+          apiFactory: backend.api,
+        );
+        await store.load();
+        var pushRegistrations = 0;
+        store.onLinked = () async {
+          pushRegistrations++;
+        };
+        await store.connectDevice(
+          AxoLinkRequest.tryParse(
+            'axo://connect?code=ABCDEFGH&server=https%3A%2F%2Faxo.example.com',
+          )!,
+        );
+        expect(pushRegistrations, 1);
+      },
+    );
+
     test('does not link when the code is rejected', () async {
       final backend = FakeBackend(claimStatus: 404);
       final store = buildStore(

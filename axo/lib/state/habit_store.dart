@@ -127,6 +127,12 @@ class HabitStore extends ChangeNotifier {
   final ParentEventsRepository parentEventsRepo;
   final AxoApi Function(Uri server) apiFactory;
 
+  /// Called right after the phone links, whichever UI path claimed the code
+  /// (deep-link dialog, the settings scanner, or the pairing sheet), so the
+  /// app can register its push token. Set by the app shell, which owns the FCM
+  /// transport.
+  Future<void> Function()? onLinked;
+
   /// Quiet time after a local change before it is uploaded: rapid taps on
   /// several tasks collapse into one request.
   static const defaultSyncDebounce = Duration(milliseconds: 300);
@@ -1659,6 +1665,7 @@ class HabitStore extends ChangeNotifier {
       _armSyncPoll();
       notifyListeners();
       await _syncOnce();
+      await onLinked?.call();
       return true;
     } on AxoApiException catch (error) {
       syncFailure = AxoSyncFailure.from(error);
