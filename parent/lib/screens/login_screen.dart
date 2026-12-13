@@ -162,12 +162,6 @@ class _LoginScreenState extends State<LoginScreen> {
                             )
                           : Text(S.signIn),
                     ),
-                    const SizedBox(height: 18),
-                    Text(
-                      S.accountsNote,
-                      textAlign: TextAlign.center,
-                      style: TextStyle(fontSize: 13, color: AxoColors.muted),
-                    ),
                   ],
                 ),
               ),

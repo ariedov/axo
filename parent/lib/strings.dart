@@ -25,10 +25,6 @@ class S {
   static String get email => _t('Ел. пошта', 'Email');
   static String get password => _t('Пароль', 'Password');
   static String get signIn => _t('Увійти', 'Sign in');
-  static String get accountsNote => _t(
-    'Акаунти створює адміністратор-батько — тут немає реєстрації.',
-    'Accounts are created by the parent admin — there is no sign-up here.',
-  );
   static String get emailRequired =>
       _t('Вкажіть електронну пошту.', 'Enter your email.');
   static String get emailInvalid => _t(
@@ -122,6 +118,7 @@ class S {
   static String get pickDay => _t('Обрати інший день', 'Pick another day');
   static String get noTasksThatDay =>
       _t('Цього дня завдань немає.', 'No tasks on this day.');
+
   /// `23 вересня 2026` for a `YYYY-MM-DD` day key.
   static String dayTitle(String day) {
     final parts = day.split('-');
@@ -132,6 +129,7 @@ class S {
     if (year == null || month == null || number == null) return day;
     return '$number ${monthName(month)} $year';
   }
+
   static String get addTask => _t('Додати завдання', 'Add a task');
   static String get renameChild =>
       _t('Перейменувати дитину', 'Rename this child');
@@ -166,10 +164,8 @@ class S {
   static String get unlinkChildConfirm => _t('Від’єднати', 'Unlink');
   static String childUnlinked(String name) =>
       _t('«$name» від’єднано.', '$name is unlinked.');
-  static String unlinkFailed(Object error) => _t(
-    'Не вдалося від’єднати: $error',
-    'Could not unlink the child: $error',
-  );
+  static String unlinkFailed(Object error) =>
+      _t('Не вдалося від’єднати: $error', 'Could not unlink the child: $error');
   static String get unlinkedBadge => _t('Від’єднано', 'Unlinked');
   static String get markVerified => _t('Позначити виконаним', 'Mark verified');
   static String get markReady => _t('Позначити готовим', 'Mark ready');
@@ -280,7 +276,9 @@ class S {
         ? (sessions == 1 ? '1 session' : '$sessions sessions')
         : sessions == 1
         ? '$sessions сесія'
-        : (sessions % 10 >= 2 && sessions % 10 <= 4 && (sessions % 100 < 12 || sessions % 100 > 14))
+        : (sessions % 10 >= 2 &&
+              sessions % 10 <= 4 &&
+              (sessions % 100 < 12 || sessions % 100 > 14))
         ? '$sessions сесії'
         : '$sessions сесій';
     return '$count · $length';
@@ -304,18 +302,15 @@ class S {
     };
   }
 
-  static String strikesCounter(int count, int threshold) =>
-      '$count/$threshold';
+  static String strikesCounter(int count, int threshold) => '$count/$threshold';
 
   static String get noStrikes => _t('Страйків немає', 'No strikes');
 
   /// `12 грудня` / `12 Dec` — a day without the time.
   static String dayLabel(DateTime day) => '${day.day} ${monthName(day.month)}';
 
-  static String strikeDayLabel(DateTime day) => _t(
-    'Останній страйк: ${dayLabel(day)}',
-    'Last strike: ${dayLabel(day)}',
-  );
+  static String strikeDayLabel(DateTime day) =>
+      _t('Останній страйк: ${dayLabel(day)}', 'Last strike: ${dayLabel(day)}');
 
   /// What a run of strikes costs, as the phone has it configured.
   static String penaltyLine(int points, int threshold) => _t(
@@ -372,8 +367,10 @@ class S {
 
   static String get recentStrikes => _t('Останні дії', 'Recent actions');
 
-  static String strikeFailed(Object error) =>
-      _t('Не вдалося передати страйк: $error', 'Could not send the strike: $error');
+  static String strikeFailed(Object error) => _t(
+    'Не вдалося передати страйк: $error',
+    'Could not send the strike: $error',
+  );
 
   static String moodLabel(int? bond) {
     if (bond == null) return _t('Невідомо', 'Unknown');

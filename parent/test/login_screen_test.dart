@@ -81,13 +81,4 @@ void main() {
 
     expect(find.text('Wrong email or password.'), findsOneWidget);
   });
-
-  testWidgets('tells the parent accounts come from the admin', (tester) async {
-    await tester.pumpWidget(_wrap(FakeAxoApi()));
-    expect(
-      find.textContaining('Accounts are created by the parent admin'),
-      findsOneWidget,
-    );
-    expect(find.text('Sign up'), findsNothing);
-  });
 }
