@@ -39,8 +39,11 @@ jobs:
       - name: Set up Java
         uses: actions/setup-java@v6
         with:
+          # JDK 21: firebase_core's release lint analysis calls List.removeLast(),
+          # which does not exist on the JDK 17 this used to run on. The app still
+          # compiles to Java 17 bytecode via compileOptions.
           distribution: temurin
-          java-version: "17"
+          java-version: "21"
 
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
