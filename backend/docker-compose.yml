@@ -17,8 +17,15 @@ services:
       AXO_PUBLIC_DIR: /pb_public
       # Origin the web app calls; the default is this same server.
       AXO_SERVER: ${AXO_SERVER:-https://parent.axo.dleibovych.com}
+      # Firebase service account JSON for FCM pushes to the child's phone.
+      # Drop the key at backend/secrets/firebase-adminsdk.json (gitignored) or
+      # set AXO_FCM_SECRETS_DIR to another directory holding that file. Push
+      # stays off when the file is missing.
+      AXO_FCM_CREDENTIALS: /run/secrets/firebase-adminsdk.json
     volumes:
       - axo_pb_data:/pb_data
+      # Read-only so the backend can mint FCM tokens but never modify the key.
+      - ${AXO_FCM_SECRETS_DIR:-./secrets}:/run/secrets:ro
     healthcheck:
       test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:8091/api/health"]
       interval: 30s

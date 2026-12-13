@@ -1,6 +1,7 @@
 # Local build output and data never belong in the image.
 /axo-backend
 /pb_data/
+/secrets/
 *.db
 *.db-shm
 *.db-wal

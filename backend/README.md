@@ -106,6 +106,29 @@ The image runs from `/`, so PocketBase's default `./pb_data` resolves to
 extra flags. `AXO_PUBLIC_URL` sets the default `--axoPublicURL`; pass an
 explicit `--axoPublicURL=...` to `serve` to override it.
 
+### Push notifications (FCM)
+
+The backend delivers parent actions to the child's phone through the same
+Firebase project as the kid app. Put the Firebase Admin SDK service account
+file at `backend/secrets/firebase-adminsdk.json` (the `secrets/` directory is
+gitignored and dockerignored). Compose mounts it read-only at
+`/run/secrets/firebase-adminsdk.json` and points `AXO_FCM_CREDENTIALS` there:
+
+```bash
+install -d -m 755 secrets
+install -m 640 -o root -g 10001 /path/to/firebase-adminsdk.json \
+  secrets/firebase-adminsdk.json
+docker compose up -d          # recreates the container with the mount
+docker compose logs axo-backend | grep push
+```
+
+The log line `push notifications enabled` confirms the key parsed. A missing or
+malformed key logs `push notifications disabled: …` instead; events still reach
+the phone on its next `/api/axo/changes` pull. The container runs as uid/gid
+`10001`, so the mounted file must be readable by that group. To keep the key
+outside the repository, set `AXO_FCM_SECRETS_DIR` to a directory that contains
+`firebase-adminsdk.json`.
+
 ## Deploy notes
 
 - One binary plus its `pb_data` folder. Put it behind Caddy/nginx with TLS:

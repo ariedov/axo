@@ -1,5 +1,7 @@
 /axo-backend
 /pb_data/
+# Firebase service account for FCM; deployed next to compose, never committed.
+/secrets/
 *.db
 *.db-shm
 *.db-wal

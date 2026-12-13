@@ -53,6 +53,7 @@ func Register(app core.App, r *router.Router[*core.RequestEvent], publicURL, fcm
 		s.pusher = nullPusher{}
 	} else {
 		s.pusher = pusher
+		log.Printf("push notifications enabled")
 	}
 
 	api := r.Group("/api/axo")

@@ -145,7 +145,8 @@ Authorization: Bearer axo_…
 
 `200 OK` → `{"registered":true}`. When a parent action happens, the server
 writes the `push_events` row described above and, if a subscription exists,
-fires a **data-only** FCM message — `event`, `kind`, `taskId`, `taskTitle`,
+fires a **data-only** FCM message — `app` (`"axo"`, so the phone ignores other
+messages in the same Firebase project), `event`, `kind`, `taskId`, `taskTitle`,
 `points`, `day`, `by` — so the phone can render its own localized copy and show
 an OS notification while the app is closed. Without credentials
 (`--axoFcmCredentials` unset) events are still recorded but no push is sent;
