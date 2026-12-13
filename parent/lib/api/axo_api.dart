@@ -23,8 +23,6 @@ abstract class AxoApi {
   /// Whether a stored parent session is available.
   bool get isSignedIn;
 
-  String? get accountEmail;
-
   Future<void> signIn({required String email, required String password});
 
   Future<void> signOut();

@@ -1,32 +1,33 @@
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:pocketbase/pocketbase.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import '../config.dart';
 import '../models.dart';
 import '../util/dates.dart';
 import 'axo_api.dart';
 
+/// Where the parent's session token is kept in the platform keystore.
+const _authKey = 'pb_auth';
+
 /// Creates the PocketBase-backed API, restoring a saved parent session.
 Future<AxoApi> createPocketBaseApi({String server = axoServer}) async {
-  final prefs = await SharedPreferences.getInstance();
-  return PocketBaseAxoApi(prefs: prefs, server: server);
+  // The session token lives in the platform keystore, not plain preferences:
+  // this is the adult's account and it can administer a child, so it deserves
+  // the same storage the kid app gives its device token.
+  const storage = FlutterSecureStorage();
+  final store = AsyncAuthStore(
+    save: (data) async => storage.write(key: _authKey, value: data),
+    initial: await storage.read(key: _authKey),
+    clear: () async => storage.delete(key: _authKey),
+  );
+  return PocketBaseAxoApi(server: server, authStore: store);
 }
 
 /// The real Axo backend, through the PocketBase Dart SDK.
 class PocketBaseAxoApi implements AxoApi {
-  PocketBaseAxoApi({
-    required SharedPreferences prefs,
-    String server = axoServer,
-  }) {
-    final store = AsyncAuthStore(
-      save: (data) async => prefs.setString(_authKey, data),
-      initial: prefs.getString(_authKey),
-      clear: () async => prefs.remove(_authKey),
-    );
-    _pb = PocketBase(server, authStore: store);
+  PocketBaseAxoApi({String server = axoServer, AsyncAuthStore? authStore}) {
+    _pb = PocketBase(server, authStore: authStore);
   }
-
-  static const String _authKey = 'pb_auth';
 
   late final PocketBase _pb;
 
@@ -34,9 +35,6 @@ class PocketBaseAxoApi implements AxoApi {
 
   @override
   bool get isSignedIn => _pb.authStore.isValid && _pb.authStore.record != null;
-
-  @override
-  String? get accountEmail => _pb.authStore.record?.get<String>('email');
 
   @override
   Future<void> signIn({required String email, required String password}) async {
@@ -318,7 +316,13 @@ class PocketBaseAxoApi implements AxoApi {
     required TaskDraft draft,
   }) async {
     final record = await _guard(
-      () => _pb.collection('tasks').update(recordId, body: draft.toJson()),
+      () => _pb.collection('tasks').update(
+        recordId,
+        // Every parent write takes ownership of the definition, so the
+        // backend can tell a parent's edit apart from a kid upload and keep
+        // it from being overwritten by a stale export.
+        body: {'source': 'parent', ...draft.toJson()},
+      ),
     );
     return AxoTask.fromJson(record.data);
   }

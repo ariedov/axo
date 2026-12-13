@@ -58,13 +58,6 @@ class ChildDevice {
     lastUploadAt: lastUploadAt,
     unlinkedAt: unlinkedAt ?? this.unlinkedAt,
   );
-
-  String get platformLabel => switch (platform) {
-    'android' => 'Android',
-    'ios' => 'iOS',
-    'web' => 'Web',
-    _ => 'Other',
-  };
 }
 
 /// Per-device settings and progress (`device_state`).
@@ -99,16 +92,6 @@ class DeviceState {
     strikeDay: _day(json['strikeDay']),
     penaltyPoints: _nullableInt(json['penaltyPoints']),
   );
-
-  /// Plain-language mood derived from the bond value.
-  String get moodLabel {
-    final bond = axoBond;
-    if (bond == null) return 'Unknown';
-    if (bond >= 80) return 'Joyful';
-    if (bond >= 50) return 'Happy';
-    if (bond >= 25) return 'Content';
-    return 'Shy';
-  }
 }
 
 /// A parent's instruction to the child's phone (`strike_commands`).

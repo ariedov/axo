@@ -12,8 +12,6 @@ class S {
   static String _t(String uk, String en) => isEnglish ? en : uk;
 
   // Language names stay in their own language so a parent can find them.
-  static String get ukrainian => 'Українська';
-  static String get english => 'English';
   static String get languageShort => _t('УКР', 'ENG');
 
   // Login.
@@ -54,7 +52,6 @@ class S {
     'Open Axo on your child’s device and scan the code we show here.',
   );
   static String get childLinked => _t('Дитину прив’язано!', 'Child linked!');
-  static String get familyLabel => _t('Родина', 'Family');
   static String get noFamilyYet => _t(
     'Цей акаунт ще не в жодній родині.',
     'This account is not in a family yet.',
@@ -214,7 +211,6 @@ class S {
   static String doneOfTotal(int completed, int total) =>
       isEnglish ? '$completed/$total done' : '$completed/$total виконано';
 
-  static String get bonusDay => _t('Бонусний день', 'Bonus day');
   static String get noFinishedDays => _t(
     'Ще немає завершених днів — вони з’являться після наступного завантаження.',
     'No finished days yet — they show up after the next upload.',

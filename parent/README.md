@@ -100,8 +100,10 @@ lib/util/                  date helpers, uuid v4
 
 - App icons live in `assets/icon/`; regenerate the Android, iOS and web sets
   with `dart run flutter_launcher_icons`.
-- Session persistence uses the PocketBase SDK's `AsyncAuthStore` over
-  `shared_preferences` (key `pb_auth`).
+- Session persistence uses the PocketBase SDK's `AsyncAuthStore` over the
+  platform keystore (`flutter_secure_storage`, key `pb_auth`) — the same
+  treatment the kid app gives its device token; only the language choice stays
+  in `shared_preferences`.
 - This Flutter (3.50) deprecates `package:flutter/material.dart` in favour of
   `package:material_ui/material_ui.dart`; the app imports the latter.
 - The child's mood text is derived from `axoBond`/`axoEnergy` because the export

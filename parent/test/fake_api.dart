@@ -57,7 +57,7 @@ class FakeAxoApi implements AxoApi {
   @override
   bool isSignedIn = false;
 
-  @override
+  /// The email the last sign-in used; shows up as the strike `by` name.
   String? accountEmail;
 
   String get today => dayKey(DateTime.now());
