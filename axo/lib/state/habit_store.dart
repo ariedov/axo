@@ -25,6 +25,9 @@ import '../data/models.dart';
 import '../data/mood_nudges.dart';
 import '../data/onboarding_flags.dart';
 import '../data/parent_auth.dart';
+import '../data/parent_event.dart';
+import '../data/parent_events_repository.dart';
+import '../data/parent_notifications.dart';
 import '../data/points_repository.dart';
 import '../data/reminder_settings.dart';
 import '../data/reminders.dart';
@@ -73,6 +76,7 @@ class HabitStore extends ChangeNotifier {
     ReminderScheduler? reminders,
     LanguageRepository? languageRepo,
     AxoSyncRepository? syncRepo,
+    ParentEventsRepository? parentEventsRepo,
     AxoApi Function(Uri server)? apiFactory,
     Duration? syncDebounce,
     Locale? deviceLocale,
@@ -94,6 +98,7 @@ class HabitStore extends ChangeNotifier {
        reminders = reminders ?? NoopReminderScheduler(),
        languageRepo = languageRepo ?? InMemoryLanguageRepository(),
        syncRepo = syncRepo ?? InMemoryAxoSyncRepository(),
+       parentEventsRepo = parentEventsRepo ?? InMemoryParentEventsRepository(),
        apiFactory = apiFactory ?? ((server) => AxoApi(server: server)),
        syncDebounce = syncDebounce ?? defaultSyncDebounce,
        deviceLocale = deviceLocale ?? const Locale('uk'),
@@ -119,6 +124,7 @@ class HabitStore extends ChangeNotifier {
   final ReminderScheduler reminders;
   final LanguageRepository languageRepo;
   final AxoSyncRepository syncRepo;
+  final ParentEventsRepository parentEventsRepo;
   final AxoApi Function(Uri server) apiFactory;
 
   /// Quiet time after a local change before it is uploaded: rapid taps on
@@ -208,6 +214,16 @@ class HabitStore extends ChangeNotifier {
   int lastAppliedTasks = 0;
   int lastAppliedStatuses = 0;
   int lastAppliedStrikes = 0;
+  int lastAppliedEvents = 0;
+
+  /// Parent events waiting for the app to surface (in-app banner when the app
+  /// is in the foreground, where `notification` push cannot be relied on).
+  final List<ParentEvent> pendingParentEvents = [];
+
+  /// Parent event ids already shown here — by the FCM handler or a previous
+  /// pull — so a lost ack cannot show the same event twice, and a push does
+  /// not double up with the pull. Oldest first.
+  List<String> seenParentEvents = [];
 
   /// Removes a shown bonus dialog; the points are already in [totalPoints].
   void dismissDayBonus(CompletedDayBonus bonus) {
@@ -315,6 +331,7 @@ class HabitStore extends ChangeNotifier {
     await _loadTimer();
     await _loadReminderSettings();
     await _loadSync();
+    await _loadParentEvents();
     await _prunePlays();
     for (final snapshot in days.values) {
       history = history.withDay(
@@ -1687,6 +1704,9 @@ class HabitStore extends ChangeNotifier {
     lastAppliedTasks = 0;
     lastAppliedStatuses = 0;
     lastAppliedStrikes = 0;
+    lastAppliedEvents = 0;
+    seenParentEvents = [];
+    pendingParentEvents.clear();
     await syncRepo.save(sync);
     notifyListeners();
   }
@@ -1781,6 +1801,10 @@ class HabitStore extends ChangeNotifier {
     final api = apiFactory(server);
     try {
       final changes = await api.changes(token: token, since: sync.lastSyncedAt);
+      // Events may have been shown by the FCM handler in a separate isolate
+      // since we last loaded; re-read the ledger so we never surface a
+      // duplicate.
+      await _loadParentEvents();
       lastAppliedTasks = await _applyRemoteTasks(changes.tasks);
       lastAppliedStatuses = await _applyRemoteStatuses(changes.statuses);
       lastAppliedStrikes = await _applyStrikeCommands(
@@ -1788,6 +1812,7 @@ class HabitStore extends ChangeNotifier {
         token,
         changes.strikeCommands,
       );
+      lastAppliedEvents = await _applyParentEvents(api, token, changes.events);
       await _uploadIfChanged(api, token);
       sync = sync.copyWith(lastSyncedAt: changes.serverTime);
       await syncRepo.save(sync);
@@ -1895,6 +1920,117 @@ class HabitStore extends ChangeNotifier {
   }
 
   static const _strikeLedgerCap = 50;
+
+  static const _parentEventLedgerCap = 200;
+
+  Future<void> _loadParentEvents() async {
+    final stored = (await parentEventsRepo.load()).seenEventIds;
+    // The FCM background handler (a separate isolate) may have added ids to
+    // prefs after we loaded; merge them in without dropping ids we have only
+    // in memory (a foreground push that has not persisted yet).
+    seenParentEvents = <String>[
+      ...stored,
+      for (final id in seenParentEvents)
+        if (!stored.contains(id)) id,
+    ];
+  }
+
+  Future<void> _persistParentEvents() {
+    return parentEventsRepo.save(
+      ParentEventsState(seenEventIds: seenParentEvents),
+    );
+  }
+
+  void _rememberParentEvent(String id) {
+    seenParentEvents = [...seenParentEvents, id];
+    if (seenParentEvents.length > _parentEventLedgerCap) {
+      seenParentEvents = seenParentEvents.sublist(
+        seenParentEvents.length - _parentEventLedgerCap,
+      );
+    }
+    unawaited(_persistParentEvents());
+  }
+
+  /// The single entry point for a parent event, from a push (foreground or
+  /// background) or from the sync pull. First arrival shows it; the id ledger
+  /// stops every later copy of the same event.
+  void receiveParentEvent(ParentEvent event) {
+    if (event.id.isEmpty || seenParentEvents.contains(event.id)) return;
+    _rememberParentEvent(event.id);
+    if (appInForeground) {
+      pendingParentEvents.add(event);
+    } else {
+      // The app is not on screen (can only happen from the FCM background
+      // handler — the sync pull runs only in the foreground), so surface it as
+      // an OS notification instead of a banner.
+      unawaited(_showParentEventNotification(event));
+    }
+    notifyListeners();
+  }
+
+  Future<void> _showParentEventNotification(ParentEvent event) async {
+    await reminders.showNow(parentEventReminder(event));
+  }
+
+  /// Removes an event whose banner the app has shown.
+  void dismissParentEvent(ParentEvent event) {
+    if (!pendingParentEvents.remove(event)) return;
+    notifyListeners();
+  }
+
+  /// Applies the parent events /changes offered. Events already shown (by the
+  /// FCM handler or an earlier pull) are still acked so the server retires
+  /// them; the ledger prevents them from showing twice.
+  Future<int> _applyParentEvents(
+    AxoApi api,
+    String token,
+    List<ParentEvent> events,
+  ) async {
+    if (events.isEmpty) return 0;
+    final acked = <String>[];
+    var applied = 0;
+    for (final event in events) {
+      if (event.id.isEmpty) continue;
+      if (seenParentEvents.contains(event.id)) {
+        acked.add(event.id);
+        continue;
+      }
+      receiveParentEvent(event);
+      applied += 1;
+      acked.add(event.id);
+    }
+    if (acked.isNotEmpty) {
+      try {
+        await api.ackEvents(token: token, ids: acked);
+      } on AxoApiException {
+        // The ledger above already stops a second show; the next sync retries.
+      }
+    }
+    return applied;
+  }
+
+  /// Registered on for this phone's FCM token with the parent backend so parent
+  /// actions can push. Best-effort: a failed registration is retried on the
+  /// next launch or token refresh, and the sync pull never depends on it.
+  Future<void> registerPushToken(String token) async {
+    if (!isLinked || syncRevoked || token.isEmpty) return;
+    final server = sync.serverUri;
+    if (server == null) return;
+    final deviceToken = await syncRepo.readToken();
+    if (deviceToken == null || deviceToken.isEmpty) return;
+    final api = apiFactory(server);
+    try {
+      await api.registerPush(
+        token: deviceToken,
+        pushToken: token,
+        platform: syncPlatformName(),
+      );
+    } on AxoApiException {
+      // Registration is best-effort; the next launch tries again.
+    } finally {
+      api.close();
+    }
+  }
 
   /// Applies the parent's decisions for today, and their verifications for any
   /// earlier day.

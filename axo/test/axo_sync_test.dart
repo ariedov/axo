@@ -10,7 +10,10 @@ import 'package:app/data/game_plays.dart';
 import 'package:app/data/goal_repository.dart';
 import 'package:app/data/models.dart';
 import 'package:app/data/parent_auth.dart';
+import 'package:app/data/parent_event.dart';
+import 'package:app/data/parent_events_repository.dart';
 import 'package:app/data/points_repository.dart';
+import 'package:app/data/reminders.dart';
 import 'package:app/data/task_repository.dart';
 import 'package:app/data/today.dart';
 import 'package:app/state/habit_store.dart';
@@ -28,6 +31,8 @@ HabitStore buildStore({
   Map<String, TaskSnapshot> days = const {},
   int points = 0,
   DateTime Function()? now,
+  ParentEventsRepository? parentEventsRepo,
+  ReminderScheduler? reminders,
 }) {
   return HabitStore(
     pointsRepo: InMemoryPointsRepository(points),
@@ -42,6 +47,8 @@ HabitStore buildStore({
     historyRepo: InMemoryDayHistoryRepository(const DayHistory()),
     syncRepo: syncRepo,
     apiFactory: apiFactory,
+    parentEventsRepo: parentEventsRepo,
+    reminders: reminders,
     celebrateFor: Duration.zero,
     now: now ?? () => _now,
   );
@@ -68,6 +75,8 @@ class FakeBackend {
   final uploads = <Map<String, dynamic>>[];
   final changeSince = <String?>[];
   final strikeAcks = <List<String>>[];
+  final pushRegistrations = <Map<String, dynamic>>[];
+  final eventAcks = <List<String>>[];
 
   static const _json = {'content-type': 'application/json; charset=utf-8'};
 
@@ -110,8 +119,34 @@ class FakeBackend {
                   'serverTime': '2026-12-12T08:30:00Z',
                   'tasks': <Object>[],
                   'taskStatuses': <Object>[],
+                  'events': <Object>[],
                 },
           ),
+          200,
+          headers: _json,
+        );
+      case '/api/axo/push/register':
+        if (request.headers['Authorization'] != 'Bearer axo_test') {
+          return http.Response('{"message":"denied"}', 401, headers: _json);
+        }
+        final body = jsonDecode(request.body) as Map<String, dynamic>;
+        pushRegistrations.add(body);
+        return http.Response(
+          jsonEncode({'registered': true}),
+          200,
+          headers: _json,
+        );
+      case '/api/axo/events/applied':
+        if (request.headers['Authorization'] != 'Bearer axo_test') {
+          return http.Response('{"message":"denied"}', 401, headers: _json);
+        }
+        final body = jsonDecode(request.body) as Map<String, dynamic>;
+        final ids = [
+          for (final id in body['ids'] as List? ?? const []) id as String,
+        ];
+        eventAcks.add(ids);
+        return http.Response(
+          jsonEncode({'applied': ids.length}),
           200,
           headers: _json,
         );
@@ -851,6 +886,146 @@ void main() {
       expect(store.strikes, AppConfig.strikesToPenalty);
       expect(store.totalPoints, 20 - AppConfig.defaultPenaltyPoints);
       expect(store.lastAppliedStrikes, 3);
+    });
+  });
+  group('parent events', () {
+    HabitStore buildLinked(
+      FakeBackend backend, {
+      ReminderScheduler? reminders,
+    }) {
+      return buildStore(
+        syncRepo: InMemoryAxoSyncRepository(
+          AxoSyncSnapshot(server: 'https://axo.example.com', deviceId: 'dev1'),
+          'axo_test',
+        ),
+        apiFactory: backend.api,
+        reminders: reminders,
+      );
+    }
+
+    Map<String, dynamic> changesWith(List<Map<String, dynamic>> events) => {
+      'serverTime': '2026-12-12T08:30:00Z',
+      'tasks': <Object>[],
+      'taskStatuses': <Object>[],
+      'events': events,
+    };
+
+    Map<String, dynamic> verifiedEvent() => {
+      'id': 'evt1',
+      'kind': 'task_verified',
+      'data': {
+        'taskId': 'sweep',
+        'taskTitle': 'Полити квіти',
+        'day': '2026-12-12',
+        'points': 3,
+      },
+    };
+
+    test('applies parent events, queues the banner and acks them', () async {
+      final backend = FakeBackend(changes: changesWith([verifiedEvent()]));
+      final store = buildLinked(backend);
+      await store.load();
+
+      final ok = await store.syncNow();
+
+      expect(ok, isTrue);
+      expect(store.lastAppliedEvents, 1);
+      expect(store.pendingParentEvents.single.id, 'evt1');
+      expect(store.pendingParentEvents.single.title, isNotEmpty);
+      expect(store.seenParentEvents, ['evt1']);
+      expect(backend.eventAcks.single, ['evt1']);
+    });
+
+    test(
+      'does not surface the same event twice when the ack is lost',
+      () async {
+        final backend = FakeBackend(changes: changesWith([verifiedEvent()]));
+        final store = buildLinked(backend);
+        await store.load();
+
+        await store.syncNow();
+        // The server hands the event out again, as it would after a lost ack;
+        // the ledger stops the second banner but still acks.
+        await store.syncNow();
+
+        expect(store.pendingParentEvents.length, 1);
+        expect(store.lastAppliedEvents, 0);
+        expect(backend.eventAcks, [
+          ['evt1'],
+          ['evt1'],
+        ]);
+      },
+    );
+
+    test('a foreground push shows an in-app banner', () async {
+      final store = buildLinked(FakeBackend());
+      await store.load();
+
+      store.receiveParentEvent(
+        ParentEvent(id: 'p1', kind: ParentEvent.kindStrikeAdded, by: 'Тато'),
+      );
+
+      expect(store.pendingParentEvents.single.kind, 'strike_added');
+      expect(store.pendingParentEvents.single.body, contains('Тато'));
+      store.dismissParentEvent(store.pendingParentEvents.single);
+      expect(store.pendingParentEvents, isEmpty);
+    });
+
+    test('an already-shown event from a push is ignored', () async {
+      final store = buildLinked(FakeBackend());
+      await store.load();
+
+      store.receiveParentEvent(
+        ParentEvent(id: 'p1', kind: ParentEvent.kindTaskAdded),
+      );
+      store.receiveParentEvent(
+        ParentEvent(id: 'p1', kind: ParentEvent.kindTaskAdded),
+      );
+
+      expect(store.pendingParentEvents.length, 1);
+    });
+
+    test('a background push shows an OS notification, not a banner', () async {
+      final reminders = InMemoryReminderScheduler();
+      final store = buildLinked(FakeBackend(), reminders: reminders);
+      await store.load();
+      store.setAppForeground(false);
+
+      store.receiveParentEvent(
+        ParentEvent(
+          id: 'p1',
+          kind: ParentEvent.kindTaskVerified,
+          taskTitle: 'Полити квіти',
+          points: 3,
+        ),
+      );
+
+      expect(store.pendingParentEvents, isEmpty);
+      expect(reminders.shownNow.single.title, isNotEmpty);
+      expect(reminders.shownNow.single.body, contains('Полити квіти'));
+      expect(store.seenParentEvents, ['p1']);
+    });
+
+    test('registerPushToken sends the FCM token to the backend', () async {
+      final backend = FakeBackend();
+      final store = buildLinked(backend);
+      await store.load();
+
+      await store.registerPushToken('fcm-token-123');
+
+      expect(backend.pushRegistrations.single['token'], 'fcm-token-123');
+      expect(backend.pushRegistrations.single['platform'], 'android');
+    });
+
+    test('registerPushToken stays quiet when nothing is linked', () async {
+      final backend = FakeBackend();
+      final store = buildLinked(backend);
+      await store.load();
+      store.unlinkDevice();
+
+      await store.registerPushToken('fcm-token-123');
+
+      expect(backend.pushRegistrations, isEmpty);
     });
   });
   group('days verified by a parent', () {

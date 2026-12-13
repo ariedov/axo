@@ -217,6 +217,37 @@ class LocalReminderScheduler implements ReminderScheduler {
   }
 
   @override
+  Future<void> showNow(ScheduledReminder reminder) async {
+    if (!await _ensureReady()) return;
+    const darwin = DarwinNotificationDetails(
+      presentAlert: true,
+      presentSound: true,
+      presentBanner: true,
+    );
+    try {
+      await _plugin.show(
+        id: reminder.id,
+        title: reminder.title,
+        body: reminder.body,
+        notificationDetails: NotificationDetails(
+          android: AndroidNotificationDetails(
+            'axo-parent',
+            S.parentEventsChannel,
+            channelDescription: S.parentEventsChannelDescription,
+            importance: Importance.high,
+            priority: Priority.high,
+          ),
+          iOS: darwin,
+          macOS: darwin,
+        ),
+      );
+    } catch (_) {
+      // Notification UI is unavailable (e.g. backgrounded without a channel);
+      // the event still reaches the next sync's in-app path.
+    }
+  }
+
+  @override
   Future<void> schedule(ScheduledReminder reminder) async {
     if (!await _ensureReady()) return;
     final when = tz.TZDateTime.from(reminder.when, tz.local);

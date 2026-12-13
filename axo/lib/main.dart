@@ -21,9 +21,11 @@ import 'data/language_repository.dart';
 import 'data/local_reminders.dart';
 import 'data/onboarding_flags.dart';
 import 'data/parent_auth.dart';
+import 'data/parent_event.dart';
 import 'data/points_repository.dart';
 import 'data/game_plays.dart';
 import 'data/game_recents.dart';
+import 'data/push_messaging.dart';
 import 'data/reminder_settings.dart';
 import 'data/strikes_repository.dart';
 import 'data/task_repository.dart';
@@ -36,6 +38,7 @@ import 'state/habit_scope.dart';
 import 'state/habit_store.dart';
 import 'theme.dart';
 import 'widgets/link_sync_text.dart';
+import 'widgets/settings_sheet.dart';
 import 'widgets/sync_blocking_overlay.dart';
 
 Future<void> main() async {
@@ -166,9 +169,13 @@ Future<void> main() async {
 }
 
 class AxolotlApp extends StatefulWidget {
-  const AxolotlApp({super.key, required this.store});
+  const AxolotlApp({super.key, required this.store, this.pushMessaging});
 
   final HabitStore store;
+
+  /// FCM transport; a platform-less fake in tests, the real Firebase wiring on
+  /// devices. Null means "not wired" and the app simply never registers.
+  final PushMessaging? pushMessaging;
 
   @override
   State<AxolotlApp> createState() => _AxolotlAppState();
@@ -178,8 +185,14 @@ class _AxolotlAppState extends State<AxolotlApp> with WidgetsBindingObserver {
   final _navigator = GlobalKey<NavigatorState>();
   final _messenger = GlobalKey<ScaffoldMessengerState>();
   StreamSubscription<Uri>? _linkSubscription;
+  StreamSubscription<Map<String, dynamic>>? _pushSubscription;
+  StreamSubscription<String>? _pushTokenSubscription;
+  PushMessaging? _push;
+  String? _registeredPushToken;
+  bool _pushAttempted = false;
   bool _linkDialogOpen = false;
   bool _dayBonusDialogOpen = false;
+  bool _parentEventBannerOpen = false;
 
   @override
   void initState() {
@@ -187,10 +200,12 @@ class _AxolotlAppState extends State<AxolotlApp> with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     widget.store.addListener(_offerPendingConnect);
     widget.store.addListener(_offerDayBonuses);
+    widget.store.addListener(_offerParentEvents);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       unawaited(widget.store.syncReminders());
       unawaited(_listenForLinks());
       _syncIfStale();
+      unawaited(_setupPush());
     });
   }
 
@@ -198,9 +213,63 @@ class _AxolotlAppState extends State<AxolotlApp> with WidgetsBindingObserver {
   void dispose() {
     widget.store.removeListener(_offerPendingConnect);
     widget.store.removeListener(_offerDayBonuses);
+    widget.store.removeListener(_offerParentEvents);
     unawaited(_linkSubscription?.cancel());
+    unawaited(_pushSubscription?.cancel());
+    unawaited(_pushTokenSubscription?.cancel());
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
+  }
+
+  /// Wires FCM: foreground messages surface as in-app banners, a rotated token
+  /// re-registers, and the background handler (registered by the real widget)
+  /// shows OS notifications while the app is not on screen. Platforms without
+  /// Firebase (the web build) simply skip all of it.
+  Future<void> _setupPush() async {
+    if (_pushAttempted) return;
+    _pushAttempted = true;
+    try {
+      _push = widget.pushMessaging ?? FirebasePushMessaging();
+    } catch (_) {
+      _push = null;
+      return;
+    }
+    final push = _push;
+    if (push == null) return;
+    try {
+      _pushSubscription = push.messages.listen((data) {
+        final event = ParentEvent.fromPushData(data);
+        if (event.id.isEmpty) return;
+        widget.store.receiveParentEvent(event);
+      });
+    } catch (_) {
+      // No push on this platform; the sync pull still shows events in-app.
+    }
+    try {
+      _pushTokenSubscription = push.tokenRefresh.listen((_) {
+        _registeredPushToken = null;
+        unawaited(_registerPushToken());
+      });
+    } catch (_) {}
+    await _registerPushToken();
+  }
+
+  /// Fetches the FCM token and hands it to the store to register, once per
+  /// token. Linking again or a rotation resets [_registeredPushToken].
+  Future<void> _registerPushToken() async {
+    final push = _push;
+    if (push == null || !widget.store.isLinked || widget.store.syncRevoked) {
+      return;
+    }
+    String? token;
+    try {
+      token = await push.getToken();
+    } catch (_) {
+      return;
+    }
+    if (token == null || token.isEmpty || token == _registeredPushToken) return;
+    _registeredPushToken = token;
+    await widget.store.registerPushToken(token);
   }
 
   /// Pairing starts in the parent app: its QR code opens `axo://connect`.
@@ -260,6 +329,29 @@ class _AxolotlAppState extends State<AxolotlApp> with WidgetsBindingObserver {
     });
   }
 
+  /// A parent action (new task, verification, strike) that arrived while the
+  /// app was open surfaces as a snackbar, one at a time. The OS notification
+  /// path covers the closed app; both dedupe on the event id ledger.
+  void _offerParentEvents() {
+    if (_parentEventBannerOpen || widget.store.pendingParentEvents.isEmpty) {
+      return;
+    }
+    _parentEventBannerOpen = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      try {
+        while (mounted && widget.store.pendingParentEvents.isNotEmpty) {
+          final event = widget.store.pendingParentEvents.first;
+          final messenger = _messenger.currentState;
+          if (messenger == null) break;
+          showParentToast(messenger, '${event.title}\n${event.body}');
+          widget.store.dismissParentEvent(event);
+        }
+      } finally {
+        _parentEventBannerOpen = false;
+      }
+    });
+  }
+
   Future<void> _confirmConnect(AxoLinkRequest request) async {
     final server = request.server ?? widget.store.sync.serverUri;
     final navigatorContext = _navigator.currentContext;
@@ -293,6 +385,8 @@ class _AxolotlAppState extends State<AxolotlApp> with WidgetsBindingObserver {
       return;
     }
     final ok = await widget.store.connectDevice(request);
+    // A linked phone registers its FCM token so a parent action can push to it.
+    if (ok) unawaited(_registerPushToken());
     _messenger.currentState?.hideCurrentSnackBar();
     _messenger.currentState?.showSnackBar(
       SnackBar(

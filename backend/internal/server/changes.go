@@ -18,6 +18,7 @@ type changesResponse struct {
 	Statuses   []map[string]any `json:"taskStatuses"`
 	Days       []map[string]any `json:"days"`
 	Strikes    []map[string]any `json:"strikes"`
+	Events     []map[string]any `json:"events"`
 	State      map[string]any   `json:"state,omitempty"`
 }
 
@@ -61,6 +62,15 @@ func (s *Server) handleChanges(e *core.RequestEvent) error {
 		return e.InternalServerError("could not read strike commands", map[string]any{"reason": err.Error()})
 	}
 
+	// Pending push events are handed out until the phone ack them. Events and
+	// strikes use the same "unacked until acked" contract, so a missed push is
+	// still delivered by the next pull, and one ack (not the clock) retires it.
+	eventFilter := `device = {:device} && ackedAt = ""`
+	events, err := s.app.FindRecordsByFilter("push_events", eventFilter, "created", 0, 0, dbx.Params{"device": device.Id})
+	if err != nil {
+		return e.InternalServerError("could not read push events", map[string]any{"reason": err.Error()})
+	}
+
 	response := changesResponse{
 		ServerTime: time.Now().UTC().Format(time.RFC3339),
 		Since:      since.Format(time.RFC3339),
@@ -68,6 +78,7 @@ func (s *Server) handleChanges(e *core.RequestEvent) error {
 		Statuses:   exports(statuses),
 		Days:       exports(days),
 		Strikes:    exports(commands),
+		Events:     exports(events),
 	}
 	if state, err := s.app.FindFirstRecordByData("device_state", "device", device.Id); err == nil {
 		response.State = state.PublicExport()

@@ -8,6 +8,10 @@ abstract final class ReminderId {
   static const eveningLeftovers = 2;
   static const moodProud = 3;
   static const moodMisses = 4;
+
+  /// Base id for a parent's push events. Each event gets its own id derived
+  /// from its event id, so they do not clobber one another.
+  static const parentEvents = 5;
 }
 
 /// Notification action id that toggles timer music.
@@ -51,6 +55,11 @@ abstract class ReminderScheduler {
   Future<void> ensureTimerService(ScheduledReminder reminder);
   Future<void> stopTimerService();
   Future<void> showOngoing(ScheduledReminder reminder);
+
+  /// Shows a notification right away (not scheduled), e.g. a parent action
+  /// that arrived while the app was in the background.
+  Future<void> showNow(ScheduledReminder reminder);
+
   Future<void> schedule(ScheduledReminder reminder);
   Future<void> cancel(int id);
 }
@@ -80,6 +89,9 @@ class NoopReminderScheduler implements ReminderScheduler {
   Future<void> showOngoing(ScheduledReminder reminder) async {}
 
   @override
+  Future<void> showNow(ScheduledReminder reminder) async {}
+
+  @override
   Future<void> schedule(ScheduledReminder reminder) async {}
 
   @override
@@ -102,6 +114,9 @@ class InMemoryReminderScheduler implements ReminderScheduler {
   var _serviceActive = false;
   final scheduled = <int, ScheduledReminder>{};
   final shown = <ScheduledReminder>[];
+
+  /// Immediate notifications shown through [showNow].
+  final shownNow = <ScheduledReminder>[];
 
   Future<void> fire(String actionId) async {
     final callback = onTimerAction;
@@ -137,6 +152,11 @@ class InMemoryReminderScheduler implements ReminderScheduler {
   Future<void> showOngoing(ScheduledReminder reminder) async {
     shown.add(reminder);
     scheduled[reminder.id] = reminder;
+  }
+
+  @override
+  Future<void> showNow(ScheduledReminder reminder) async {
+    shownNow.add(reminder);
   }
 
   @override

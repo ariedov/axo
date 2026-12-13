@@ -50,6 +50,10 @@ Flags:
 - `--dir=./pb_data` — data directory (default `./pb_data`).
 - `--axoPublicDir=./pb_public` — directory with the parent app's web build to
   serve at `/` (defaults to `$AXO_PUBLIC_DIR`; nothing is served when unset).
+- `--axoFcmCredentials=/path/to/firebase-adminsdk.json` (or `$AXO_FCM_CREDENTIALS`)
+  — Firebase service account JSON for push notifications to the child's phone.
+  Without it push stays off: parent actions are still recorded in `push_events`
+  and delivered on the child's next `/api/axo/changes` pull.
 
 ## Run in Docker
 

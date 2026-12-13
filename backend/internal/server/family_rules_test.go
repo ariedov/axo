@@ -35,9 +35,11 @@ func newFixture(t *testing.T) *fixture {
 	}
 	t.Cleanup(app.Cleanup)
 
-	// The Axo routes live on the app's own router.
+	// The Axo routes live on the app's own router. No FCM credentials in
+	// tests: events are recorded but pushes are skipped, which is exactly how
+	// the pull path is exercised.
 	app.OnServe().BindFunc(func(e *core.ServeEvent) error {
-		server.Register(app, e.Router, "")
+		server.Register(app, e.Router, "", "")
 		return e.Next()
 	})
 

@@ -4,6 +4,7 @@ package server
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"log"
 	"strings"
 	"sync"
 	"time"
@@ -35,14 +36,23 @@ type Server struct {
 	publicURL string
 	limiter   *limiter
 	devices   sync.Map // device id -> *sync.Mutex, serialises imports
+	pusher    pusher   // FCM delivery; nullPusher when credentials are unset
 }
 
 // Register wires all Axo routes.
-func Register(app core.App, r *router.Router[*core.RequestEvent], publicURL string) {
+func Register(app core.App, r *router.Router[*core.RequestEvent], publicURL, fcmCredentials string) {
 	s := &Server{
 		app:       app,
 		publicURL: strings.TrimRight(publicURL, "/"),
 		limiter:   newLimiter(20, time.Minute),
+	}
+	if pusher, err := newFirebasePusher(fcmCredentials); err != nil {
+		if fcmCredentials != "" {
+			log.Printf("push notifications disabled: %v", err)
+		}
+		s.pusher = nullPusher{}
+	} else {
+		s.pusher = pusher
 	}
 
 	api := r.Group("/api/axo")
@@ -56,6 +66,10 @@ func Register(app core.App, r *router.Router[*core.RequestEvent], publicURL stri
 	api.POST("/import", s.handleParentImport).Bind(apis.RequireAuth("users"))
 	api.GET("/changes", s.handleChanges)
 	api.POST("/strikes/applied", s.handleStrikeCommandsApplied)
+	// The kid app registers its FCM token and acks the events it has shown;
+	// both are device-token calls, like the rest of the kid contract.
+	api.POST("/push/register", s.handlePushRegister)
+	api.POST("/events/applied", s.handleEventsApplied)
 	r.GET("/link/{code}", s.handleLinkPage)
 
 	// A parent names a child by renaming its device record; the app trims and
@@ -88,6 +102,16 @@ func Register(app core.App, r *router.Router[*core.RequestEvent], publicURL stri
 
 	app.OnRecordCreateRequest("devices").BindFunc(validateDeviceName)
 	app.OnRecordUpdateRequest("devices").BindFunc(validateDeviceName)
+
+	// Parent-authored notifications. Request hooks are the right boundary: they
+	// fire only for PocketBase REST calls, which is how the parent app writes.
+	// The kid's own uploads and a parent's file restores go through the custom
+	// handlers and save directly, so a child's export can never notify itself.
+	app.OnRecordCreateRequest("tasks").BindFunc(s.notifyTaskCreated)
+	app.OnRecordUpdateRequest("tasks").BindFunc(s.notifyTaskUpdated)
+	app.OnRecordCreateRequest("task_statuses").BindFunc(s.notifyTaskStatus)
+	app.OnRecordUpdateRequest("task_statuses").BindFunc(s.notifyTaskStatus)
+	app.OnRecordCreateRequest("strike_commands").BindFunc(s.notifyStrike)
 
 	// Housekeeping: mark stale codes so the dashboard stays readable.
 	app.Cron().MustAdd("axo_expire_link_codes", "*/10 * * * *", func() {

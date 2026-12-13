@@ -72,4 +72,4 @@ Each game is 10 questions per round. You can play 5 rounds, then wait 15 minutes
 • English — translate one way or both ways
 
 Privacy
-Everything stays on the phone by default: no accounts, no ads, and no data collection. If parents link the phone to their own parent app, a copy of the data goes to their own server.
+Everything stays on the phone by default: no accounts, no ads, and no data collection. If parents link the phone to their own parent app, a copy of the data goes to their own server, and — while that link stays active — parents can push short notification messages to the phone through their own Firebase project.

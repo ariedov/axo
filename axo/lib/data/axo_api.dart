@@ -3,6 +3,8 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
+import 'parent_event.dart';
+
 /// Why a call to the parent's Axo backend failed. The UI turns these into
 /// localized copy, so no user-facing text lives here.
 enum AxoApiError { network, unauthorized, notFound, server, badResponse }
@@ -161,12 +163,18 @@ class AxoChanges {
     this.tasks = const [],
     this.statuses = const [],
     this.strikeCommands = const [],
+    this.events = const [],
   });
 
   final DateTime serverTime;
   final List<AxoRemoteTask> tasks;
   final List<AxoRemoteStatus> statuses;
   final List<AxoStrikeCommand> strikeCommands;
+
+  /// Parent actions (new task, verification, strike) still waiting to be
+  /// acknowledged. Pushed alongside a message or only here — the phone shows
+  /// each once and acks it either way.
+  final List<ParentEvent> events;
 }
 
 class AxoUploadSummary {
@@ -259,6 +267,7 @@ class AxoApi {
     final tasks = json['tasks'];
     final statuses = json['taskStatuses'];
     final strikes = json['strikes'];
+    final events = json['events'];
     return AxoChanges(
       serverTime: _tryDate(json['serverTime']) ?? DateTime.now().toUtc(),
       tasks: [
@@ -276,6 +285,11 @@ class AxoApi {
           for (final row in strikes)
             if (row is Map<String, dynamic>) AxoStrikeCommand.fromJson(row),
       ],
+      events: [
+        if (events is List)
+          for (final row in events)
+            if (row is Map<String, dynamic>) ParentEvent.fromJson(row),
+      ],
     );
   }
 
@@ -287,6 +301,34 @@ class AxoApi {
   }) async {
     if (ids.isEmpty) return 0;
     final json = await _post('/api/axo/strikes/applied', {
+      'ids': ids,
+    }, token: token);
+    return (json['applied'] as num?)?.toInt() ?? 0;
+  }
+
+  /// Registers this phone's FCM token for push notifications from the parent.
+  /// Replacing a token is fine; the server keeps one subscription per device.
+  /// [token] is the device token that authorizes the call; [pushToken] is the
+  /// FCM registration token being stored.
+  Future<void> registerPush({
+    required String token,
+    required String pushToken,
+    String? platform,
+  }) async {
+    await _post('/api/axo/push/register', {
+      'token': pushToken,
+      if (platform != null && platform.isNotEmpty) 'platform': platform,
+    }, token: token);
+  }
+
+  /// Tells the server the given parent events were shown, so they are not
+  /// handed out again. Returns how many it marked.
+  Future<int> ackEvents({
+    required String token,
+    required List<String> ids,
+  }) async {
+    if (ids.isEmpty) return 0;
+    final json = await _post('/api/axo/events/applied', {
       'ids': ids,
     }, token: token);
     return (json['applied'] as num?)?.toInt() ?? 0;

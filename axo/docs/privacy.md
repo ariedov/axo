@@ -55,6 +55,8 @@ Axo works on your device. Tasks, points, goals, day history, game progress, the 
 
 Parents can link the child's phone to their own Axo parent app. A copy of the same data (never the parent password) is then sent to a server the parents run themselves, so they can see tasks and approve them from their phone. Data is sent only while the phone stays linked; unlinking stops the sync. We have no access to that server.
 
+While the phone is linked, parents can also send it push notifications about new tasks, approvals, and strikes. Those travel as a short notification message through the family's own Firebase Cloud Messaging project (the same one the parent app uses), only while the phone stays linked, and carry only the event type and the task name, never the password or stored history.
+
 ## Camera
 
 The camera opens only on the QR scanner screen, to link the phone to the parent app. Frames are not stored or sent anywhere: only the code and the server address encoded in the QR code are read.

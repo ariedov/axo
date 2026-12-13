@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "299686599350",
+    "project_id": "axo-habit-tracker",
+    "storage_bucket": "axo-habit-tracker.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:299686599350:android:b507d88441cdecddba6417",
+        "android_client_info": {
+          "package_name": "com.dleibovych.axo"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyC793ITRGzV3T4ESEXFxHYyNeKCqyw_3iQ"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

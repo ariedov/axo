@@ -524,7 +524,8 @@ class S {
     'Це не файл Аксо, або він з новішої версії додатка',
     'This is not an Axo file, or it is from a newer version of the app',
   );
-  static String get importReplaceTitle => _t('Відновити дані?', 'Restore data?');
+  static String get importReplaceTitle =>
+      _t('Відновити дані?', 'Restore data?');
   static String get importReplaceBody => _t(
     'Бали, цілі та історія візьмуться з файлу. Дні й завдання, які вже є на цьому телефоні, залишаться, а виконане завдання не стане невиконаним. Пароль лишиться той самий.',
     'Points, goals and history come from the file. Days and tasks already on this phone stay, and a finished task never goes back to unfinished. The password stays the same.',
@@ -636,8 +637,8 @@ class S {
   static String get linkScanDone => _t('Готово', 'Done');
   static String get privacy => _t('Приватність', 'Privacy');
   static String get privacyBody => _t(
-    'Аксо працює на цьому телефоні: завдання, бали, цілі, батьківський пароль і нагадування зберігаються локально. Реклами немає, рекламний ідентифікатор не використовується, ми нічого не збираємо. Якщо ви підключите телефон до батьківського додатка, копія даних надсилатиметься лише на ваш власний сервер, і лише доки телефон підключений. Пароль до файлу не потрапляє. Камера потрібна лише для сканування QR-коду під час підключення до батьківського додатка.',
-    'Axo works on this phone: tasks, points, goals, the parent password, and reminders are stored locally. There are no ads, no advertising identifier, and we collect nothing. If you link this phone to the parent app, a copy of the data goes only to your own server, and only while it stays linked. The parent password is never included. The camera is used only to scan the QR code when linking to the parent app.',
+    'Аксо працює на цьому телефоні: завдання, бали, цілі, батьківський пароль і нагадування зберігаються локально. Реклами немає, рекламний ідентифікатор не використовується, ми нічого не збираємо. Якщо ви підключите телефон до батьківського додатка, копія даних надсилатиметься лише на ваш власний сервер, і лише доки телефон підключений. Батьки також можуть надсилати на телефон повідомлення про нові завдання, перевірки та штрафи через родинний Firebase проєкт; вони надсилаються лише доки телефон підключений і містять лише тип події та назву завдання. Пароль до файлу не потрапляє. Камера потрібна лише для сканування QR-коду під час підключення до батьківського додатка.',
+    'Axo works on this phone: tasks, points, goals, the parent password, and reminders are stored locally. There are no ads, no advertising identifier, and we collect nothing. If you link this phone to the parent app, a copy of the data goes only to your own server, and only while it stays linked. Parents can also send notifications about new tasks, checks, and strikes to the phone through the family\'s Firebase project; they are sent only while the phone stays linked and carry only the event type and the task name. The parent password is never included. The camera is used only to scan the QR code when linking to the parent app.',
   );
   static String get resetToday => _t('Скинути сьогодні', 'Reset today');
   static String get resetTodayTitle =>
@@ -1030,6 +1031,43 @@ class S {
   );
   static String get remindersChannelDescription =>
       _t('Нагадування Аксо', 'Axo reminders');
+
+  static String get parentEventsChannel => _t('Батьки', 'Parents');
+  static String get parentEventsChannelDescription =>
+      _t('Повідомлення від батьків', 'Messages from parents');
+
+  /// Parent-event copy. What actually happened is carried as structured data;
+  /// these strings render it in the child's language, whether the app shows an
+  /// in-app banner or an OS notification.
+  static String get parentEventTitle => _t('Батьки', 'Parents');
+  static String get parentTaskAddedTitle => _t('Нове завдання', 'New task');
+  static String get parentTaskAddedBody =>
+      _t('Батьки додали завдання', 'A parent added a task');
+  static String get parentTaskUpdatedTitle =>
+      _t('Завдання змінено', 'Task updated');
+  static String get parentTaskUpdatedBody =>
+      _t('Батьки змінили завдання', 'A parent changed a task');
+  static String get parentTaskArchivedTitle =>
+      _t('Завдання прибрано', 'Task removed');
+  static String get parentTaskArchivedBody =>
+      _t('Батьки прибрали завдання', 'A parent removed a task');
+  static String get parentTaskVerifiedTitle => _t('Підтверджено', 'Approved');
+  static String parentTaskVerifiedBody(String task, int points) =>
+      _t('«$task» — +$points балів', '“$task” — +$points points');
+  static String get parentTaskSubmittedTitle => _t('Молодці!', 'Nice one!');
+  static String get parentTaskSubmittedBody =>
+      _t('Батьки бачать — ти зробив!', 'Your parents can see it — well done!');
+  static String get parentStrikeAddedTitle => _t('Увага!', 'Attention');
+  static String get parentStrikeAddedBody =>
+      _t('Батьки поставили штраф.', 'A parent gave a strike.');
+  static String parentStrikeAddedBy(String by) =>
+      _t('$by поставили штраф.', '$by gave a strike.');
+  static String get parentStrikeClearedTitle =>
+      _t('Штраф скасовано', 'Strike forgiven');
+  static String get parentStrikeClearedBody =>
+      _t('Батьки пробачили штраф.', 'A parent forgave the strike.');
+  static String parentStrikeClearedBy(String by) =>
+      _t('$by пробачили штраф.', '$by forgave the strike.');
 
   static String clockTime(int hour, int minute) {
     final h = hour.toString().padLeft(2, '0');

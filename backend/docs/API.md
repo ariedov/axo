@@ -119,11 +119,48 @@ Authorization: Bearer axo_9f2…
 
 Returns `tasks`, `taskStatuses` and `days` rows updated after `since` (all rows
 when `since` is omitted), the child's `strikes` commands that are still pending,
-plus `serverTime` and the current `state`. Apply those
-before exporting, otherwise a stale export can undo a verification the parent
-made in the last few minutes. The server already protects parent edits newer
-than the upload's `exportedAt`, but the task list itself should be applied
-client-side.
+any parent `events` still waiting to be acked, plus `serverTime` and the current
+`state`. Apply those before exporting, otherwise a stale export can undo a
+verification the parent made in the last few minutes. The server already
+protects parent edits newer than the upload's `exportedAt`, but the task list
+itself should be applied client-side.
+
+`events` is the outbox of parent actions (new/edited/archived tasks, a task
+marked ready or verified, a strike) that the phone has not acked yet. Each row
+is `{id, kind, data}` with a structured `data` payload (task id, task name,
+points, day, who gave a strike). A row appears here until it is acked with
+`/api/axo/events/applied` — exactly like `strikes` — so a missed push is still
+delivered by the next pull, and the phone's event-id ledger stops a duplicate.
+
+### 4a. Register for push notifications
+
+The phone's FCM token is registered with the device token. One subscription per
+device; calling it again rotates the token.
+
+```
+POST /api/axo/push/register
+Authorization: Bearer axo_…
+{"token":"<fcm-token>","platform":"android"}
+```
+
+`200 OK` → `{"registered":true}`. When a parent action happens, the server
+writes the `push_events` row described above and, if a subscription exists,
+fires a **data-only** FCM message — `event`, `kind`, `taskId`, `taskTitle`,
+`points`, `day`, `by` — so the phone can render its own localized copy and show
+an OS notification while the app is closed. Without credentials
+(`--axoFcmCredentials` unset) events are still recorded but no push is sent;
+the pull delivers them anyway.
+
+### 4b. Acknowledge events
+
+```
+POST /api/axo/events/applied
+Authorization: Bearer axo_…
+{"ids":["<eventId>",…]}
+```
+
+Marks the given events acked (`{"applied":n}`) so they stop appearing in
+`/api/axo/changes`. Ids of another device are ignored.
 
 `taskStatuses` rows carry `updatedBy`: `kid` for a row the phone's own upload
 wrote, `parent` for a row changed in the parent app or replayed by a restore.
@@ -296,6 +333,8 @@ one).
 | `game_plays` | `device`, `gameId`, `at` |
 | `timer_sessions` | `device`, `sessionId`, `reason`, `targetMillis`, `elapsedMillis`, `startedAt`, `endedAt`, `runningSince`, `status` |
 | `strike_commands` | `device`, `action` (`add`/`clear`), `by`, `appliedAt` (empty while pending) |
+| `push_events` | `device`, `kind` (`task_added`/`task_updated`/`task_archived`/`task_verified`/`task_submitted`/`strike_added`/`strike_cleared`), `taskId`, `title`, `data` (structured payload), `ackedAt` (empty while pending) |
+| `push_subscriptions` | one per device: `device`, `token` (FCM), `platform` |
 | `badges` | `device`, `badgeId`, `earnedOn` |
 | `uploads` | `device`, `exportedAt`, `format`, `appVersion`, `raw` (the file), counts |
 

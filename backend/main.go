@@ -33,6 +33,16 @@ func main() {
 		"public base URL used in QR link pages (defaults to $AXO_PUBLIC_URL, then the request host)",
 	)
 
+	// Firebase service account JSON for FCM push notifications. Push stays off
+	// when unset: events are still recorded and reach the child through pulls.
+	fcmCredentials := ""
+	app.RootCmd.PersistentFlags().StringVar(
+		&fcmCredentials,
+		"axoFcmCredentials",
+		os.Getenv("AXO_FCM_CREDENTIALS"),
+		"service account JSON file for Firebase Cloud Messaging (defaults to $AXO_FCM_CREDENTIALS; pushes skipped when unset)",
+	)
+
 	// The parent app is built as a Flutter web bundle and served from this same
 	// origin; AXO_PUBLIC_DIR is the same setting in container/ENV form.
 	publicDir := ""
@@ -202,7 +212,7 @@ and nothing the file does not mention is deleted.`,
 	app.RootCmd.AddCommand(importBackup)
 
 	app.OnServe().BindFunc(func(e *core.ServeEvent) error {
-		server.Register(app, e.Router, publicURL)
+		server.Register(app, e.Router, publicURL, fcmCredentials)
 		// Registered after the API routes, so the SPA wildcard only catches
 		// what the API did not claim.
 		server.ServeWeb(e.Router, publicDir)

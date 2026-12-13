@@ -1,10 +1,25 @@
 import java.io.FileInputStream
 import java.util.Properties
 
+buildscript {
+    repositories {
+        google()
+        mavenCentral()
+    }
+    dependencies {
+        // Reads android/app/google-services.json to configure Firebase Cloud
+        // Messaging (FCM). Declared the legacy way because the settings-level
+        // plugin marker is not mirrored by the build's dependency mirrors.
+        classpath("com.google.gms:google-services:4.6.0")
+    }
+}
+
 plugins {
     id("com.android.application")
     id("dev.flutter.flutter-gradle-plugin")
 }
+
+apply(plugin = "com.google.gms.google-services")
 
 val keystoreProperties = Properties()
 val keystorePropertiesFile = rootProject.file("key.properties")
