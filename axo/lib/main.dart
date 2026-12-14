@@ -22,6 +22,7 @@ import 'data/local_reminders.dart';
 import 'data/onboarding_flags.dart';
 import 'data/parent_auth.dart';
 import 'data/parent_event.dart';
+import 'data/parent_events_repository.dart';
 import 'data/points_repository.dart';
 import 'data/game_plays.dart';
 import 'data/game_recents.dart';
@@ -161,6 +162,19 @@ Future<void> main() async {
     ) async {
       await prefs.setString(key, value);
     }, tokenVault: SecureTokenVault()),
+    parentEventsRepo: LocalParentEventsRepository(
+      (key) async => prefs.getString(key),
+      (key, value) async {
+        await prefs.setString(key, value);
+      },
+    ),
+    // The FCM background handler writes the ledger from a separate isolate,
+    // which has its own SharedPreferences cache; reload before re-reading it
+    // on resume so a notification that landed while the app was closed forces
+    // a pull.
+    reloadStorage: () async {
+      await prefs.reload();
+    },
     deviceLocale: WidgetsBinding.instance.platformDispatcher.locale,
   );
   await store.load();
@@ -208,7 +222,7 @@ class _AxolotlAppState extends State<AxolotlApp> with WidgetsBindingObserver {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       unawaited(widget.store.syncReminders());
       unawaited(_listenForLinks());
-      _syncIfStale();
+      unawaited(_refreshThenSync());
       unawaited(_setupPush());
     });
   }
@@ -246,6 +260,9 @@ class _AxolotlAppState extends State<AxolotlApp> with WidgetsBindingObserver {
         final event = ParentEvent.fromPushData(data);
         if (event.id.isEmpty) return;
         widget.store.receiveParentEvent(event);
+        // Show the snackbar now and pull the changes right after, so the list
+        // matches what the child just saw instead of waiting for the poll.
+        widget.store.pullAfterParentEvent();
       });
     } catch (_) {
       // No push on this platform; the sync pull still shows events in-app.
@@ -421,7 +438,7 @@ class _AxolotlAppState extends State<AxolotlApp> with WidgetsBindingObserver {
   }
 
   void _syncIfStale() {
-    if (!widget.store.isLinked || widget.store.syncIsFresh) return;
+    if (!widget.store.isLinked || !widget.store.shouldSyncOnResume) return;
     unawaited(widget.store.syncNow());
   }
 
@@ -436,11 +453,25 @@ class _AxolotlAppState extends State<AxolotlApp> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
-      unawaited(widget.store.setAppForeground(true));
-      _syncIfStale();
+      unawaited(_onResumed());
     } else if (state == AppLifecycleState.paused) {
       unawaited(widget.store.setAppForeground(false));
     }
+  }
+
+  /// The FCM background handler may have written the ledger (and the
+  /// resume-sync flag) from a separate isolate while the app was closed; reload
+  /// storage and re-read it before the freshness gate decides whether to pull.
+  /// Used on resume and once after the first frame, so both a warm resume and a
+  /// cold start honor a notification that landed while the app was away.
+  Future<void> _refreshThenSync() async {
+    await widget.store.refreshParentEventsFromStorage();
+    _syncIfStale();
+  }
+
+  Future<void> _onResumed() async {
+    unawaited(widget.store.setAppForeground(true));
+    await _refreshThenSync();
   }
 
   @override

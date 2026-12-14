@@ -33,6 +33,7 @@ HabitStore buildStore({
   DateTime Function()? now,
   ParentEventsRepository? parentEventsRepo,
   ReminderScheduler? reminders,
+  Future<void> Function()? reloadStorage,
 }) {
   return HabitStore(
     pointsRepo: InMemoryPointsRepository(points),
@@ -51,6 +52,7 @@ HabitStore buildStore({
     reminders: reminders,
     celebrateFor: Duration.zero,
     now: now ?? () => _now,
+    reloadStorage: reloadStorage,
   );
 }
 
@@ -926,6 +928,8 @@ void main() {
     HabitStore buildLinked(
       FakeBackend backend, {
       ReminderScheduler? reminders,
+      ParentEventsRepository? parentEventsRepo,
+      Future<void> Function()? reloadStorage,
     }) {
       return buildStore(
         syncRepo: InMemoryAxoSyncRepository(
@@ -934,6 +938,8 @@ void main() {
         ),
         apiFactory: backend.api,
         reminders: reminders,
+        parentEventsRepo: parentEventsRepo,
+        reloadStorage: reloadStorage,
       );
     }
 
@@ -1005,6 +1011,52 @@ void main() {
       expect(store.pendingParentEvents, isEmpty);
     });
 
+    test(
+      'a foreground push pulls the parent changes after the debounce',
+      () async {
+        final backend = FakeBackend();
+        final store = buildLinked(backend);
+        await store.load();
+        final pullsBefore = backend.changeSince.length;
+
+        store.receiveParentEvent(
+          ParentEvent(id: 'p1', kind: ParentEvent.kindTaskVerified),
+        );
+        store.pullAfterParentEvent();
+
+        // The snackbar shows immediately; the pull waits for the debounce.
+        expect(store.pendingParentEvents, hasLength(1));
+        expect(backend.changeSince.length, pullsBefore);
+
+        await _pastDebounce();
+
+        expect(backend.changeSince.length, greaterThan(pullsBefore));
+        expect(store.pendingParentEvents, hasLength(1), reason: 'no duplicate');
+        store.dispose();
+      },
+    );
+
+    test('a burst of foreground pushes coalesces into one pull', () async {
+      final backend = FakeBackend();
+      final store = buildLinked(backend);
+      await store.load();
+
+      store.receiveParentEvent(
+        ParentEvent(id: 'p1', kind: ParentEvent.kindTaskAdded),
+      );
+      store.pullAfterParentEvent();
+      store.receiveParentEvent(
+        ParentEvent(id: 'p2', kind: ParentEvent.kindTaskVerified),
+      );
+      store.pullAfterParentEvent();
+
+      await _pastDebounce();
+
+      expect(backend.changeSince, hasLength(1));
+      expect(store.pendingParentEvents, hasLength(2));
+      store.dispose();
+    });
+
     test('an already-shown event from a push is ignored', () async {
       final store = buildLinked(FakeBackend());
       await store.load();
@@ -1039,6 +1091,154 @@ void main() {
       expect(reminders.shownNow.single.body, contains('Полити квіти'));
       expect(store.seenParentEvents, ['p1']);
     });
+
+    test('a background push marks the next resume to pull', () async {
+      final eventsRepo = InMemoryParentEventsRepository();
+      final store = buildLinked(FakeBackend(), parentEventsRepo: eventsRepo);
+      await store.load();
+      store.setAppForeground(false);
+
+      store.receiveParentEvent(
+        ParentEvent(id: 'p1', kind: ParentEvent.kindTaskVerified),
+      );
+
+      expect(store.syncPendingOnResume, isTrue);
+      expect(store.shouldSyncOnResume, isTrue);
+      expect((await eventsRepo.load()).pendingResumeSync, isTrue);
+    });
+
+    test('a successful sync clears the pending resume sync', () async {
+      final eventsRepo = InMemoryParentEventsRepository(
+        const ParentEventsState(pendingResumeSync: true),
+      );
+      final store = buildLinked(FakeBackend(), parentEventsRepo: eventsRepo);
+      await store.load();
+      expect(store.syncPendingOnResume, isTrue);
+
+      final ok = await store.syncNow();
+
+      expect(ok, isTrue);
+      expect(store.syncPendingOnResume, isFalse);
+      expect((await eventsRepo.load()).pendingResumeSync, isFalse);
+    });
+
+    test('a failed sync keeps the pending resume sync', () async {
+      final eventsRepo = InMemoryParentEventsRepository(
+        const ParentEventsState(pendingResumeSync: true),
+      );
+      final store = buildLinked(
+        FakeBackend(changesStatus: 500),
+        parentEventsRepo: eventsRepo,
+      );
+      await store.load();
+
+      await store.syncNow();
+
+      expect(store.syncFailure, isNotNull);
+      expect(store.syncPendingOnResume, isTrue);
+      expect((await eventsRepo.load()).pendingResumeSync, isTrue);
+    });
+
+    test(
+      'a resume re-reads a flag the background isolate wrote after load',
+      () async {
+        final eventsRepo = InMemoryParentEventsRepository();
+        final store = buildStore(
+          syncRepo: InMemoryAxoSyncRepository(
+            AxoSyncSnapshot(
+              server: 'https://axo.example.com',
+              deviceId: 'dev1',
+              lastSyncedAt: _now.subtract(const Duration(minutes: 1)),
+            ),
+            'axo_test',
+          ),
+          apiFactory: FakeBackend().api,
+          parentEventsRepo: eventsRepo,
+        );
+        await store.load();
+        expect(store.syncIsFresh, isTrue);
+        expect(store.shouldSyncOnResume, isFalse);
+
+        // The FCM background handler (a separate isolate) saves the flag to
+        // the same prefs-backed ledger while the app is closed. The store's
+        // in-memory copy is stale, so the resume refresh must pick it up.
+        eventsRepo.state = const ParentEventsState(pendingResumeSync: true);
+
+        await store.refreshParentEventsFromStorage();
+
+        expect(store.syncPendingOnResume, isTrue);
+        expect(store.shouldSyncOnResume, isTrue);
+      },
+    );
+
+    test(
+      'a resume refresh reloads storage before re-reading the ledger',
+      () async {
+        var reloaded = false;
+        final store = buildLinked(
+          FakeBackend(),
+          parentEventsRepo: InMemoryParentEventsRepository(
+            const ParentEventsState(pendingResumeSync: true),
+          ),
+          reloadStorage: () async => reloaded = true,
+        );
+        await store.load();
+
+        await store.refreshParentEventsFromStorage();
+
+        expect(reloaded, isTrue);
+        expect(store.syncPendingOnResume, isTrue);
+      },
+    );
+
+    test(
+      'a resume pulls right away only for a stale or notified sync',
+      () async {
+        HabitStore storeWith({
+          DateTime? lastSyncedAt,
+          ParentEventsRepository? parentEventsRepo,
+        }) {
+          return buildStore(
+            syncRepo: InMemoryAxoSyncRepository(
+              AxoSyncSnapshot(
+                server: 'https://axo.example.com',
+                deviceId: 'dev1',
+                lastSyncedAt: lastSyncedAt,
+              ),
+              'axo_test',
+            ),
+            parentEventsRepo: parentEventsRepo,
+          );
+        }
+
+        // A fresh link with nothing notified does not need a resume pull.
+        final quiet = storeWith(
+          lastSyncedAt: _now.subtract(const Duration(minutes: 1)),
+        );
+        await quiet.load();
+        expect(quiet.syncIsFresh, isTrue);
+        expect(quiet.shouldSyncOnResume, isFalse);
+
+        // An old sync pulls on resume even without a notification.
+        final stale = storeWith(
+          lastSyncedAt: _now.subtract(const Duration(hours: 1)),
+        );
+        await stale.load();
+        expect(stale.syncIsFresh, isFalse);
+        expect(stale.shouldSyncOnResume, isTrue);
+
+        // A fresh link still pulls when a background push asked for it.
+        final notified = storeWith(
+          lastSyncedAt: _now.subtract(const Duration(minutes: 1)),
+          parentEventsRepo: InMemoryParentEventsRepository(
+            const ParentEventsState(pendingResumeSync: true),
+          ),
+        );
+        await notified.load();
+        expect(notified.syncIsFresh, isTrue);
+        expect(notified.shouldSyncOnResume, isTrue);
+      },
+    );
 
     test('a push after the parent unlinked the phone is dropped', () async {
       final reminders = InMemoryReminderScheduler();

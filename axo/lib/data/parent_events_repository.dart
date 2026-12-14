@@ -6,12 +6,24 @@ import 'dart:convert';
 /// Mirrors `strikes_repository.dart`'s applied-command ledger so a lost ack
 /// cannot re-show or re-ack a duplicate.
 class ParentEventsState {
-  const ParentEventsState({this.seenEventIds = const []});
+  const ParentEventsState({
+    this.seenEventIds = const [],
+    this.pendingResumeSync = false,
+  });
 
   /// Already-shown event ids, oldest first.
   final List<String> seenEventIds;
 
-  Map<String, dynamic> toJson() => {'seen': seenEventIds};
+  /// Set by the FCM background handler (or a pull in the background) when a
+  /// parent event arrived while the app was closed. The app forces a pull on
+  /// the next resume so the task list reflects the notification the child just
+  /// saw, and clears it after that sync succeeds.
+  final bool pendingResumeSync;
+
+  Map<String, dynamic> toJson() => {
+    'seen': seenEventIds,
+    'pendingResumeSync': pendingResumeSync,
+  };
 
   factory ParentEventsState.fromJson(Map<String, dynamic> json) {
     final raw = json['seen'];
@@ -21,6 +33,7 @@ class ParentEventsState {
           for (final value in raw)
             if (value is String && value.isNotEmpty) value,
       ],
+      pendingResumeSync: json['pendingResumeSync'] == true,
     );
   }
 }

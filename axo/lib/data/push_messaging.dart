@@ -62,7 +62,12 @@ Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
   if (!seen.contains(event.id)) {
     seen.add(event.id);
     if (seen.length > 200) seen.removeAt(0);
-    await ledger.save(ParentEventsState(seenEventIds: seen));
+    // The notification tells the child a parent action landed, so the next
+    // resume should pull changes right away instead of waiting for the
+    // freshness gate; the store clears this once the sync succeeds.
+    await ledger.save(
+      ParentEventsState(seenEventIds: seen, pendingResumeSync: true),
+    );
   }
 
   await LocalReminderScheduler().showNow(parentEventReminder(event));
@@ -125,9 +130,7 @@ AxoSyncSnapshot _restoreSyncSnapshot(SharedPreferences prefs) {
   final raw = prefs.getString(LocalAxoSyncRepository.key);
   if (raw == null || raw.isEmpty) return const AxoSyncSnapshot();
   try {
-    return AxoSyncSnapshot.fromJson(
-      jsonDecode(raw) as Map<String, dynamic>,
-    );
+    return AxoSyncSnapshot.fromJson(jsonDecode(raw) as Map<String, dynamic>);
   } catch (_) {
     return const AxoSyncSnapshot();
   }

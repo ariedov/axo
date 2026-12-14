@@ -82,6 +82,7 @@ class HabitStore extends ChangeNotifier {
     Locale? deviceLocale,
     this.celebrateFor = const Duration(seconds: 3),
     DateTime Function()? now,
+    this.reloadStorage,
   }) : onboardingFlags = onboardingFlags ?? InMemoryOnboardingFlags(),
        strikesRepo = strikesRepo ?? InMemoryStrikesRepository(),
        axoRepo = axoRepo ?? InMemoryAxoRepository(),
@@ -125,6 +126,13 @@ class HabitStore extends ChangeNotifier {
   final LanguageRepository languageRepo;
   final AxoSyncRepository syncRepo;
   final ParentEventsRepository parentEventsRepo;
+
+  /// Refreshes the backing storage before re-reading the parent-events ledger,
+  /// so a write from the FCM background isolate — which has its own
+  /// SharedPreferences cache — is seen by the main isolate. Wired to
+  /// `prefs.reload()` in production; null in tests.
+  final Future<void> Function()? reloadStorage;
+
   final AxoApi Function(Uri server) apiFactory;
 
   /// Called right after the phone links, whichever UI path claimed the code
@@ -148,6 +156,7 @@ class HabitStore extends ChangeNotifier {
   Timer? _dayTimer;
   Timer? _uploadTimer;
   Timer? _syncPollTimer;
+  Timer? _pullTimer;
   bool _uploadQueued = false;
 
   int totalPoints = 0;
@@ -225,6 +234,21 @@ class HabitStore extends ChangeNotifier {
   /// pull — so a lost ack cannot show the same event twice, and a push does
   /// not double up with the pull. Oldest first.
   List<String> seenParentEvents = [];
+
+  /// A parent event notification arrived while the app was closed, so the
+  /// next resume should pull changes right away. Set by the FCM background
+  /// handler (persisted) and by [receiveParentEvent] in the background; a
+  /// successful [syncNow] clears it.
+  bool _pendingResumeSync = false;
+
+  /// Whether a resume should sync without waiting for the freshness gate:
+  /// either the last sync is old, or a parent event was notified while the
+  /// app was closed and has not been pulled yet.
+  bool get shouldSyncOnResume => !syncIsFresh || syncPendingOnResume;
+
+  /// Set while the app was closed by the FCM background handler or a pull;
+  /// true until the next successful sync.
+  bool get syncPendingOnResume => _pendingResumeSync;
 
   /// Removes a shown bonus dialog; the points are already in [totalPoints].
   void dismissDayBonus(CompletedDayBonus bonus) {
@@ -1696,6 +1720,8 @@ class HabitStore extends ChangeNotifier {
     _syncPollTimer = null;
     _uploadTimer?.cancel();
     _uploadTimer = null;
+    _pullTimer?.cancel();
+    _pullTimer = null;
     _uploadQueued = false;
     await syncRepo.writeToken(null);
     sync = const AxoSyncSnapshot();
@@ -1707,6 +1733,18 @@ class HabitStore extends ChangeNotifier {
     lastAppliedEvents = 0;
     seenParentEvents = [];
     pendingParentEvents.clear();
+    _pendingResumeSync = false;
+    // Keep the persisted ledger (a re-link must not re-show old events) but
+    // drop the resume-sync marker: there is nothing to pull until a new link.
+    final storedEvents = await parentEventsRepo.load();
+    if (storedEvents.pendingResumeSync) {
+      await parentEventsRepo.save(
+        ParentEventsState(
+          seenEventIds: storedEvents.seenEventIds,
+          pendingResumeSync: false,
+        ),
+      );
+    }
     await syncRepo.save(sync);
     notifyListeners();
   }
@@ -1725,6 +1763,18 @@ class HabitStore extends ChangeNotifier {
     _uploadTimer = Timer(syncDebounce, () {
       _uploadTimer = null;
       unawaited(_flushUpload());
+    });
+  }
+
+  /// Pulls the parent's changes shortly after a foreground push, so the list
+  /// matches the snackbar instead of waiting for the poll. Bursts of pushes
+  /// (a parent editing several tasks at once) coalesce into one pull.
+  void pullAfterParentEvent() {
+    if (!isLinked || syncRevoked) return;
+    _pullTimer?.cancel();
+    _pullTimer = Timer(syncDebounce, () {
+      _pullTimer = null;
+      unawaited(syncNow());
     });
   }
 
@@ -1787,6 +1837,7 @@ class HabitStore extends ChangeNotifier {
   @override
   void dispose() {
     _uploadTimer?.cancel();
+    _pullTimer?.cancel();
     _dayTimer?.cancel();
     super.dispose();
   }
@@ -1803,8 +1854,9 @@ class HabitStore extends ChangeNotifier {
       final changes = await api.changes(token: token, since: sync.lastSyncedAt);
       // Events may have been shown by the FCM handler in a separate isolate
       // since we last loaded; re-read the ledger so we never surface a
-      // duplicate.
-      await _loadParentEvents();
+      // duplicate (and reload its storage first — that isolate has its own
+      // SharedPreferences cache).
+      await refreshParentEventsFromStorage();
       lastAppliedTasks = await _applyRemoteTasks(changes.tasks);
       lastAppliedStatuses = await _applyRemoteStatuses(changes.statuses);
       lastAppliedStrikes = await _applyStrikeCommands(
@@ -1816,6 +1868,11 @@ class HabitStore extends ChangeNotifier {
       await _uploadIfChanged(api, token);
       sync = sync.copyWith(lastSyncedAt: changes.serverTime);
       await syncRepo.save(sync);
+      // The pull is caught up, so a resume no longer needs a forced sync.
+      if (_pendingResumeSync) {
+        _pendingResumeSync = false;
+        await _persistParentEvents();
+      }
       syncFailure = null;
       return true;
     } on AxoApiException catch (error) {
@@ -1923,8 +1980,19 @@ class HabitStore extends ChangeNotifier {
 
   static const _parentEventLedgerCap = 200;
 
+  /// Re-reads the persisted parent-events ledger so a flag written by the FCM
+  /// background isolate — a separate isolate with its own SharedPreferences
+  /// cache — is picked up when the app comes back to the foreground. Called on
+  /// resume before the freshness gate decides whether to pull. Safe to call
+  /// any time; the ledger merge is idempotent.
+  Future<void> refreshParentEventsFromStorage() async {
+    await reloadStorage?.call();
+    await _loadParentEvents();
+  }
+
   Future<void> _loadParentEvents() async {
-    final stored = (await parentEventsRepo.load()).seenEventIds;
+    final storedState = await parentEventsRepo.load();
+    final stored = storedState.seenEventIds;
     // The FCM background handler (a separate isolate) may have added ids to
     // prefs after we loaded; merge them in without dropping ids we have only
     // in memory (a foreground push that has not persisted yet).
@@ -1933,11 +2001,15 @@ class HabitStore extends ChangeNotifier {
       for (final id in seenParentEvents)
         if (!stored.contains(id)) id,
     ];
+    if (storedState.pendingResumeSync) _pendingResumeSync = true;
   }
 
   Future<void> _persistParentEvents() {
     return parentEventsRepo.save(
-      ParentEventsState(seenEventIds: seenParentEvents),
+      ParentEventsState(
+        seenEventIds: seenParentEvents,
+        pendingResumeSync: _pendingResumeSync,
+      ),
     );
   }
 
@@ -1961,13 +2033,15 @@ class HabitStore extends ChangeNotifier {
     // link.
     if (!isLinked || syncRevoked) return;
     if (event.id.isEmpty || seenParentEvents.contains(event.id)) return;
+    if (!appInForeground) _pendingResumeSync = true;
     _rememberParentEvent(event.id);
     if (appInForeground) {
       pendingParentEvents.add(event);
     } else {
       // The app is not on screen (can only happen from the FCM background
       // handler — the sync pull runs only in the foreground), so surface it as
-      // an OS notification instead of a banner.
+      // an OS notification instead of a banner and pull on the next resume so
+      // the list matches the notification the child just saw.
       unawaited(_showParentEventNotification(event));
     }
     notifyListeners();
