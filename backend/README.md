@@ -106,6 +106,36 @@ The image runs from `/`, so PocketBase's default `./pb_data` resolves to
 extra flags. `AXO_PUBLIC_URL` sets the default `--axoPublicURL`; pass an
 explicit `--axoPublicURL=...` to `serve` to override it.
 
+### Publish the image
+
+The image lives on the family's **self-hosted registry**,
+`registry.dleibovych.com/axo-backend`, reachable only from the WireGuard `wg0`
+network (so publish from a host on the VPN — your machine or the deploy host).
+By default `backend/scripts/docker-push.sh` pushes a UTC timestamp tag
+(`YYYYMMDDHHMM`, matching the tags already on the registry) plus a moving
+`latest`, as an amd64+arm64 multi-arch manifest:
+
+```bash
+docker login registry.dleibovych.com          # once; credentials are cached
+backend/scripts/docker-push.sh
+docker buildx imagetools inspect registry.dleibovych.com/axo-backend:latest
+```
+
+`docker compose build` tags the locally built image with the same registry
+name, so `docker compose push` is an alternative if you want a one-off push
+without the timestamp tag. To control the push:
+
+| Variable    | Default                        | Meaning |
+| ---         | ---                            | --- |
+| `TAG`       | (unset)                        | Set to push exactly that one tag, e.g. `TAG=latest` or `TAG=202612141600`. |
+| `REGISTRY`  | `registry.dleibovych.com`      | Registry host. |
+| `IMAGE`     | `axo-backend`                  | Image name. |
+| `PLATFORMS` | `linux/amd64,linux/arm64`      | buildx `--platform` list. |
+| `AXO_SERVER`| `https://parent.axo.dleibovych.com` | Origin compiled into the parent web bundle (`--build-arg`). |
+
+The build downloads the pinned Flutter SDK inside the image, so the first push
+of the day takes a few minutes.
+
 ### Push notifications (FCM)
 
 The backend delivers parent actions to the child's phone through the same
@@ -129,25 +159,108 @@ the phone on its next `/api/axo/changes` pull. The container runs as uid/gid
 outside the repository, set `AXO_FCM_SECRETS_DIR` to a directory that contains
 `firebase-adminsdk.json`.
 
+## Agent access (MCP)
+
+The backend **ships a read-only MCP server** so an agent can inspect a family's
+current and past progress. It runs **inside the backend** — there is no separate
+service, config, or port. The MCP endpoint is `https://<host>/mcp`, right next
+to the app and the API on the same origin. It is read-only by construction:
+every tool is a read, the provider only ever queries, and any change to the
+child's data still has to come from the parent app.
+
+Each agent uses a **family access key**, created in the backend's `mcp_keys`
+collection (admin-only, in the PocketBase dashboard). The key is bound to one
+family, and the backend scopes every read to that family server-side — so a key
+can only ever see its own household. **No parent password is involved.**
+
+### Keys
+
+Create one `mcp_keys` record per family in the PocketBase dashboard (as
+`admin@…`, not a parent). Leave the `key` field **blank** and the backend
+**auto-generates** a strong 40-character key; it is written to the `key` field,
+so you can **copy it straight from the record row** and hand it to your agent.
+You can also type your own key (at least 24 characters). The MCP server
+authenticates against the key's **sha256 hash** (`keyHash`, hidden). Note the
+plaintext is kept in the `key` field for dashboard convenience (the `mcp_keys`
+collection is admin-only), so a DB reader can recover it; if you need the secret
+to never be storable, you'd manage the key out-of-band instead.
+
+Dashboard: **Collections → mcp_keys → New record** with `family` (required),
+`label` and `enabled` (`key` optional — blank auto-generates). The `keyHash`
+field and `enabled` flag let you see a key is active; editing the `label` or
+`enabled` does **not** rotate the key. To revoke an agent, delete the record or
+set `enabled = false`. To rotate a key, set a new `key` value (the old one stops
+working immediately).
+
+### Connect an agent
+
+The MCP endpoint is on the backend's own origin — no extra service to run. Hand
+the key to the agent and configure it as a bearer token:
+
+```
+# client config (Claude Code / similar)
+mcpServers:
+  axo:
+    type: http
+    url: https://<host>/mcp
+    headers:
+      Authorization: Bearer Mq5b...
+```
+
+`?access_token=<key>` also works for clients that cannot set headers. A missing,
+unknown or disabled key answers `401`.
+
+### Tools
+
+All are read-only; child ids come from `list_children`.
+
+| Tool | Returns |
+| --- | --- |
+| `list_children` | The family's devices (id, name, platform, link/upload times). |
+| `get_child_state` | A child's current state: points, strikes, penalty, streak/game/completion prefs, Axo bond/energy, games played, lifetime points, timer minutes. |
+| `get_day_history` | Per-day completion history (completed/total, bonus, highlight, locked), optional `from`/`to` date bounds. |
+| `get_day_details` | Task-by-task status for one calendar `day`. |
+| `list_tasks` | The child's current task definitions. |
+| `get_goal_history` | Goals and rewards (cost, completedOn, archived). |
+| `get_game_plays` | Games played, optional `from`/`to`. |
+| `get_timer_sessions` | Focus/study timer sessions, optional `from`/`to`. |
+| `get_badges` | Badges earned. |
+| `get_strike_history` | Strike/forgive commands and whether the phone applied them. |
+
+### Local run
+
+The MCP endpoint is part of the normal server, so nothing extra to run:
+
+```bash
+make build
+./axo-backend serve --http=127.0.0.1:8090
+# agent connects to http://127.0.0.1:8090/mcp with Authorization: Bearer <key>
+```
+
 ## Deploy notes
 
 - One binary plus its `pb_data` folder. Put it behind Caddy/nginx with TLS:
   the QR page must be HTTPS so phones open it without warnings, and the whole
   site (app + `/api`) is one upstream — `parent.axo.dleibovych.com` → `:8091`.
 - `axoPublicURL` should be the public HTTPS origin.
+- The image is published to `registry.dleibovych.com/axo-backend` (see
+  *Publish the image* above); a server on wg0 pulls
+  `registry.dleibovych.com/axo-backend:latest`.
 - Back up `pb_data` (PocketBase has its own backup command and dashboard page).
 
 ## Layout
 
 ```
 main.go                      PocketBase bootstrap + flags
-migrations/                  schema (collections, rules, indexes)
 internal/axo/                format-2 export parsing -> flat rows (+ tests)
 internal/server/             custom HTTP API: link/new, link/claim, link page,
                              upload, device/me, changes (+ device token auth),
-                             strikes, and the web app at /
+                             strikes, the web app at /, and the /mcp endpoint
+internal/mcp/                read-only MCP server: key auth, tools (+ tests)
+migrations/                  schema (collections, rules, indexes)
 testdata/export.json         sample format-2 export used by tests and smoke.sh
 scripts/smoke.sh             end-to-end check against a running instance
+scripts/docker-push.sh       build + push the image to registry.dleibovych.com
 ```
 
 ## Tests

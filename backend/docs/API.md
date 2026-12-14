@@ -342,9 +342,27 @@ one).
 | `push_subscriptions` | one per device: `device`, `token` (FCM), `platform` |
 | `badges` | `device`, `badgeId`, `earnedOn` |
 | `uploads` | `device`, `exportedAt`, `format`, `appVersion`, `raw` (the file), counts |
+| `mcp_keys` | admin-only read keys for the MCP service: `family`, `key` (text; blank auto-generates a 40-char key, kept in this field and hashed into `keyHash` so it is copyable from the dashboard), `keyHash` (sha256, hidden, what `/mcp` compares against), `label`, `enabled` |
 
 All timestamps are UTC; `day` values are the child's local calendar day
 (`YYYY-MM-DD`) exactly as the kid app stamps them.
+
+## Read-only agent access (MCP)
+
+The backend serves a read-only MCP server at `/mcp` on its own origin
+(`POST`/`GET`/`OPTIONS`), so agents read a family's progress over the Model
+Context Protocol. Requests authenticate with a family access key from
+`mcp_keys` (the /mcp handler compares the sha256 in `keyHash`) sent as
+`Authorization: Bearer <key>` or `?access_token=<key>`; a missing, unknown or
+disabled key answers `401`. Keys are created in the PocketBase dashboard and are
+admin-only.
+
+The server is read-only by construction: every tool is a GET-style read scoped
+to the key's family server-side, and there is no write path. The tools are
+`list_children`, `get_child_state`, `get_day_history`, `get_day_details`,
+`list_tasks`, `get_goal_history`, `get_game_plays`, `get_timer_sessions`,
+`get_badges` and `get_strike_history`. See the README's "Agent access (MCP)"
+section for client configuration.
 
 ## Dev quick start
 

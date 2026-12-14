@@ -5,7 +5,9 @@ services:
     build:
       context: ..
       dockerfile: backend/Dockerfile
-    image: axo-backend:latest
+    # Published to the family's self-hosted registry (reachable over wg0):
+    #   backend/scripts/docker-push.sh
+    image: registry.dleibovych.com/axo-backend:latest
     container_name: axo-backend
     restart: unless-stopped
     ports:

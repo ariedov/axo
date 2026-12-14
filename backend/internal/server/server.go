@@ -15,6 +15,7 @@ import (
 	"github.com/pocketbase/pocketbase/tools/security"
 
 	"github.com/ariedov/axo/backend/internal/axo"
+	"github.com/ariedov/axo/backend/internal/mcp"
 )
 
 const (
@@ -71,7 +72,23 @@ func Register(app core.App, r *router.Router[*core.RequestEvent], publicURL, fcm
 	// both are device-token calls, like the rest of the kid contract.
 	api.POST("/push/register", s.handlePushRegister)
 	api.POST("/events/applied", s.handleEventsApplied)
+
 	r.GET("/link/{code}", s.handleLinkPage)
+
+	// The read-only MCP server for agents lives in this process, served at /mcp.
+	// It authenticates the agent's Bearer access key against mcp_keys and reads
+	// directly, scoped to the key's family — no separate service, no config, and
+	// no write path. Registering GET/POST/OPTIONS on the exact path (rather than
+	// a catch-all) keeps it unambiguous against the web SPA's `GET /{path...}`
+	// wildcard that ServeWeb mounts afterwards.
+	mcpHTTP := mcp.NewService(s).Handler()
+	mcpMount := func(e *core.RequestEvent) error {
+		mcpHTTP.ServeHTTP(e.Response, e.Request)
+		return nil
+	}
+	r.GET("/mcp", mcpMount)
+	r.POST("/mcp", mcpMount)
+	r.OPTIONS("/mcp", mcpMount)
 
 	// A parent names a child by renaming its device record; the app trims and
 	// checks length, this keeps a blank name out of the database as well.
@@ -113,6 +130,19 @@ func Register(app core.App, r *router.Router[*core.RequestEvent], publicURL, fcm
 	app.OnRecordCreateRequest("task_statuses").BindFunc(s.notifyTaskStatus)
 	app.OnRecordUpdateRequest("task_statuses").BindFunc(s.notifyTaskStatus)
 	app.OnRecordCreateRequest("strike_commands").BindFunc(s.notifyStrike)
+
+	// A parent creates an MCP access key in the dashboard. Leaving `key` blank
+	// auto-generates a strong random key; a provided key is hashed instead. The
+	// plaintext is kept in the `key` field so it is copyable from the dashboard
+	// record; the sha256 `keyHash` is what /mcp authenticates against. Editing
+	// just the label or enabled flag (no new key) keeps the existing keyHash
+	// rather than rotating it.
+	app.OnRecordCreateRequest("mcp_keys").BindFunc(func(e *core.RecordRequestEvent) error {
+		return s.hashMCPKey(e, true)
+	})
+	app.OnRecordUpdateRequest("mcp_keys").BindFunc(func(e *core.RecordRequestEvent) error {
+		return s.hashMCPKey(e, false)
+	})
 
 	// Housekeeping: mark stale codes so the dashboard stays readable.
 	app.Cron().MustAdd("axo_expire_link_codes", "*/10 * * * *", func() {
