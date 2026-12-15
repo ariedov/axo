@@ -87,6 +87,45 @@ abstract class AxoApi {
   /// Queues clearing the child's strikes.
   Future<StrikeCommand> forgiveStrikes(String deviceId);
 
+  /// The newest point awards/retractions for one child, newest first.
+  ///
+  /// [appliedAt] is null until the child's phone has applied the command.
+  Future<List<PointCommand>> fetchPointCommands(
+    String deviceId, {
+    int limit = 20,
+  });
+
+  /// Queues a point change with a reason. Positive [delta] awards points,
+  /// negative retracts them; zero and blank reasons are refused.
+  Future<PointCommand> adjustPoints({
+    required String deviceId,
+    required int delta,
+    required String title,
+  });
+
+  /// The child's active goals (archived ones are hidden).
+  Future<List<AxoGoal>> fetchGoals(String deviceId);
+
+  Future<AxoGoal> createGoal({
+    required String deviceId,
+    required String goalId,
+    required GoalDraft draft,
+  });
+
+  Future<AxoGoal> updateGoal({
+    required String recordId,
+    required GoalDraft draft,
+  });
+
+  /// Archives a goal so it disappears from the child's list while staying in
+  /// history.
+  Future<void> archiveGoal(String recordId);
+
+  /// Marks an active goal as redeemed today from the parent app. The server
+  /// keeps the redemption date, and the kid app merges it on the next sync.
+  /// Points are not changed here; use [adjustPoints] for that.
+  Future<AxoGoal> markGoalRedeemed({required String recordId});
+
   Future<LinkCode> createLinkCode();
 
   /// The current state of a link code, or null when it was deleted.

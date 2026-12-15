@@ -11,6 +11,7 @@ import '../strings.dart';
 import '../theme.dart';
 import '../widgets/axolotl_mascot.dart';
 import '../widgets/badge_shelf.dart';
+import '../widgets/completed_goals_sheet.dart';
 import '../widgets/completion_bonus_dialog.dart';
 import '../widgets/game_card.dart';
 import '../widgets/game_plays_banner.dart';
@@ -116,18 +117,40 @@ class _HomeScreenState extends State<HomeScreen> {
                         ],
                       ),
                     ),
-                    if (store.activeGoals.isNotEmpty) ...[
+                    if (store.goals.isNotEmpty) ...[
                       SliverToBoxAdapter(child: _SectionTitle(title: S.goals)),
-                      SliverList.builder(
-                        itemCount: store.activeGoals.length,
-                        itemBuilder: (context, index) {
-                          final goal = store.activeGoals[index];
-                          return GoalTile(
-                            goal: goal,
-                            points: store.totalPoints,
-                            onSpend: () => _spendGoal(context, goal),
-                          );
-                        },
+                      if (store.activeGoals.isNotEmpty)
+                        SliverList.builder(
+                          itemCount: store.activeGoals.length,
+                          itemBuilder: (context, index) {
+                            final goal = store.activeGoals[index];
+                            return GoalTile(
+                              goal: goal,
+                              points: store.totalPoints,
+                              onSpend: () => _spendGoal(context, goal),
+                            );
+                          },
+                        ),
+                      SliverToBoxAdapter(
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+                          child: Center(
+                            child: TextButton.icon(
+                              key: const Key('all-goals'),
+                              onPressed: () => showAllGoalsSheet(context),
+                              icon: const Icon(
+                                Icons.emoji_events_rounded,
+                                size: 18,
+                              ),
+                              label: Text(
+                                S.showAllGoals,
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
                       ),
                     ],
                     SliverToBoxAdapter(

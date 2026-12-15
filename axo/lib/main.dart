@@ -23,6 +23,7 @@ import 'data/onboarding_flags.dart';
 import 'data/parent_auth.dart';
 import 'data/parent_event.dart';
 import 'data/parent_events_repository.dart';
+import 'data/point_commands_repository.dart';
 import 'data/points_repository.dart';
 import 'data/game_plays.dart';
 import 'data/game_recents.dart';
@@ -113,6 +114,12 @@ Future<void> main() async {
     ) async {
       await prefs.setString(key, value);
     }),
+    pointCommandsRepo: LocalPointCommandsRepository(
+      (key) async => prefs.getString(key),
+      (key, value) async {
+        await prefs.setString(key, value);
+      },
+    ),
     axoRepo: LocalAxoRepository((key) async => prefs.getString(key), (
       key,
       value,

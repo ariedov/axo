@@ -918,12 +918,34 @@ void main() {
     expect(store.activeGoals.map((goal) => goal.id), ['park']);
     expect(store.completedGoals.single.id, 'ice');
     expect(store.completedGoals.single.isCompleted, isTrue);
+    expect(store.completedGoals.single.completedOn, todayStamp(store.now()));
     expect(store.goals, hasLength(2));
 
     expect(await store.spendGoal('ice'), isFalse);
     expect(await store.spendGoal('park'), isFalse);
     expect(store.totalPoints, 30);
     expect(store.activeGoals, hasLength(1));
+  });
+
+  test('goal redemption date is normalized to a day stamp', () {
+    final parsed = RewardGoal.fromJson({
+      'id': 'ice',
+      'title': 'Морозиво',
+      'cost': 50,
+      'icon': 'gift',
+      'completedOn': '2026-08-29T10:00:00.000',
+    });
+    expect(parsed.completedOn, '2026-08-29');
+    expect(parsed.toJson()['completedOn'], '2026-08-29');
+
+    const legacy = RewardGoal(
+      id: 'park',
+      title: 'Парк',
+      cost: 100,
+      icon: 'walk',
+      completedOn: '2026-08-29T10:00:00.000',
+    );
+    expect(legacy.toJson()['completedOn'], '2026-08-29');
   });
 
   test('export backup has family data and omits the parent password', () async {
@@ -4299,6 +4321,87 @@ void main() {
     expect(store.activeGoals, isEmpty);
     expect(store.completedGoals.single.id, 'ice');
     expect(find.text('Морозиво'), findsNothing);
+  });
+
+  testWidgets('home shows all goals without the parent password', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(900, 2400);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final store = testStore(
+      points: 20,
+      password: '4826',
+      goals: const [
+        RewardGoal(id: 'ice', title: 'Морозиво', cost: 50, icon: 'gift'),
+        RewardGoal(
+          id: 'park',
+          title: 'Парк',
+          cost: 100,
+          icon: 'walk',
+          completedOn: '2026-12-10',
+        ),
+      ],
+    );
+    await store.load();
+
+    await tester.pumpWidget(AxolotlApp(store: store));
+    await tester.pump();
+
+    expect(find.text(S.goals), findsOneWidget);
+    expect(find.text('Морозиво'), findsOneWidget);
+    expect(find.text('Парк'), findsNothing);
+    expect(find.text(S.showAllGoals), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('all-goals')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+
+    expect(find.text(S.parentTitle), findsNothing);
+    expect(find.text(S.allGoals), findsOneWidget);
+    expect(find.text(S.activeGoals), findsOneWidget);
+    expect(find.text(S.completedGoals), findsOneWidget);
+    expect(find.byKey(const Key('all-goal-ice')), findsOneWidget);
+    expect(find.byKey(const Key('completed-goal-park')), findsOneWidget);
+    expect(find.text(S.completedGoalOn('2026-12-10')), findsOneWidget);
+  });
+
+  testWidgets('home still offers goals when every goal was redeemed', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(900, 2400);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    final store = testStore(
+      goals: const [
+        RewardGoal(
+          id: 'ice',
+          title: 'Морозиво',
+          cost: 50,
+          icon: 'gift',
+          completedOn: '2026-12-10',
+        ),
+      ],
+    );
+    await store.load();
+
+    await tester.pumpWidget(AxolotlApp(store: store));
+    await tester.pump();
+
+    expect(find.text(S.goals), findsOneWidget);
+    expect(find.text(S.showAllGoals), findsOneWidget);
+    expect(find.text('Морозиво'), findsNothing);
+
+    await tester.tap(find.byKey(const Key('all-goals')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.text(S.allGoals), findsOneWidget);
+    expect(find.byKey(const Key('completed-goal-ice')), findsOneWidget);
+    expect(find.text(S.completedGoalOn('2026-12-10')), findsOneWidget);
   });
 
   testWidgets('completion bonus dialog names the streak points', (

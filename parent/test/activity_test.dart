@@ -18,8 +18,10 @@ String _dayBack(int days, [DateTime? from]) {
 
 const _device = ChildDevice(id: 'dev1', name: 'Mia', platform: 'android');
 
-Widget _wrap(Widget child) =>
-    MaterialApp(theme: buildAxoTheme(), home: Scaffold(body: child));
+Widget _wrap(Widget child) => MaterialApp(
+  theme: buildAxoTheme(),
+  home: Scaffold(body: child),
+);
 
 GamePlay _play(String gameId, DateTime at) => GamePlay(gameId: gameId, at: at);
 
@@ -29,7 +31,10 @@ TimerSession _timer({
   String reason = 'Reading',
   DateTime? startedAt,
 }) {
-  final start = startedAt ?? DateTime.now().subtract(const Duration(minutes: 30));
+  // Noon today keeps the fixture on today's calendar day even when the test
+  // runs just after midnight.
+  final now = DateTime.now();
+  final start = startedAt ?? DateTime(now.year, now.month, now.day, 12);
   return TimerSession(
     sessionId: 's-${start.microsecondsSinceEpoch}',
     reason: reason,
@@ -183,10 +188,7 @@ void main() {
             days: [
               DayRecord(day: dayKey(now), highlight: 'Helped with dinner'),
               DayRecord(day: _dayBack(1, now)),
-              DayRecord(
-                day: _dayBack(2, now),
-                highlight: 'Was kind at school',
-              ),
+              DayRecord(day: _dayBack(2, now), highlight: 'Was kind at school'),
             ],
           ),
         ),

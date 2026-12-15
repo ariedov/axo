@@ -30,6 +30,12 @@ const (
 	EventTaskSubmitted = "task_submitted"
 	EventStrikeAdded   = "strike_added"
 	EventStrikeCleared = "strike_cleared"
+	EventPointsAdded   = "points_added"
+	EventPointsRemoved = "points_removed"
+	EventGoalAdded     = "goal_added"
+	EventGoalUpdated   = "goal_updated"
+	EventGoalArchived  = "goal_archived"
+	EventGoalRedeemed  = "goal_redeemed"
 )
 
 // errTokenInvalid marks an FCM registration that is no longer usable
@@ -501,4 +507,97 @@ func (s *Server) notifyStrike(e *core.RecordRequestEvent) error {
 		s.recordEvent(device, EventStrikeCleared, "strikes forgiven", map[string]any{"by": by})
 	}
 	return nil
+}
+
+// notifyPointCommand files a push event when a parent awards or retracts
+// points. The signed delta rides along so the phone renders the right copy.
+func (s *Server) notifyPointCommand(e *core.RecordRequestEvent) error {
+	if err := e.Next(); err != nil {
+		return err
+	}
+	record := e.Record
+	device := record.GetString("device")
+	if device == "" {
+		return nil
+	}
+	by := strings.TrimSpace(record.GetString("by"))
+	if by == "" {
+		by = s.parentBy(e)
+	}
+	delta := record.GetInt("delta")
+	kind := EventPointsAdded
+	if delta < 0 {
+		kind = EventPointsRemoved
+	}
+	title := record.GetString("title")
+	s.recordEvent(device, kind, title, map[string]any{
+		"title":  title,
+		"points": delta,
+		"by":     by,
+	})
+	return nil
+}
+
+// notifyGoalCreated tells the phone a parent added a goal.
+func (s *Server) notifyGoalCreated(e *core.RecordRequestEvent) error {
+	if err := e.Next(); err != nil {
+		return err
+	}
+	record := e.Record
+	if record.GetBool("archived") {
+		return nil
+	}
+	s.notifyGoal(record, EventGoalAdded)
+	return nil
+}
+
+// notifyGoalContentChanged reports whether any field the parent app edits (or
+// marks redeemed) actually differs from the stored row, so a no-op save does
+// not create a push event for the child.
+func notifyGoalContentChanged(before, after *core.Record) bool {
+	for _, key := range []string{"title", "cost", "icon", "completedOn", "archived"} {
+		if strings.TrimSpace(fmt.Sprint(before.Get(key))) != strings.TrimSpace(fmt.Sprint(after.Get(key))) {
+			return true
+		}
+	}
+	return false
+}
+
+// notifyGoalUpdated covers edits, archiving and marking a goal redeemed from
+// the parent app. Redeeming gets its own kind so the child's notification says
+// the goal was awarded instead of just "goal changed".
+func (s *Server) notifyGoalUpdated(e *core.RecordRequestEvent) error {
+	before := e.Record.Original()
+	wasCompleted := strings.TrimSpace(before.GetString("completedOn")) != ""
+	changed := notifyGoalContentChanged(before, e.Record)
+	if err := e.Next(); err != nil {
+		return err
+	}
+	if !changed {
+		return nil
+	}
+	kind := EventGoalUpdated
+	switch {
+	case e.Record.GetBool("archived"):
+		kind = EventGoalArchived
+	case !wasCompleted && strings.TrimSpace(e.Record.GetString("completedOn")) != "":
+		kind = EventGoalRedeemed
+	}
+	s.notifyGoal(e.Record, kind)
+	return nil
+}
+
+func (s *Server) notifyGoal(record *core.Record, kind string) {
+	device := record.GetString("device")
+	goalID := record.GetString("goalId")
+	if device == "" || goalID == "" {
+		return
+	}
+	s.recordEvent(device, kind, record.GetString("title"), map[string]any{
+		"goalId":      goalID,
+		"title":       record.GetString("title"),
+		"cost":        record.GetInt("cost"),
+		"icon":        record.GetString("icon"),
+		"completedOn": record.GetString("completedOn"),
+	})
 }

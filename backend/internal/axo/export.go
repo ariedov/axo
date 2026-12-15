@@ -544,7 +544,7 @@ func Normalize(e *Export) *Snapshot {
 		if strings.TrimSpace(goal.ID) == "" {
 			continue
 		}
-		completed := cleanDayPtr(goal.CompletedOn)
+		completed := cleanGoalDayPtr(goal.CompletedOn)
 		s.Goals = append(s.Goals, Goal{
 			ID:          goal.ID,
 			Title:       strings.TrimSpace(goal.Title),
@@ -632,6 +632,28 @@ func cleanDayPtr(day *string) *string {
 		return nil
 	}
 	return &trimmed
+}
+
+// A redeemed goal keeps the day it was redeemed on. Older kid apps stored a
+// full local ISO timestamp there, so accept both forms and keep just the day.
+func cleanGoalDayPtr(value *string) *string {
+	if value == nil {
+		return nil
+	}
+	trimmed := strings.TrimSpace(*value)
+	if trimmed == "" {
+		return nil
+	}
+	if validDay(trimmed) {
+		return &trimmed
+	}
+	for _, layout := range []string{time.RFC3339Nano, "2006-01-02T15:04:05.999999999"} {
+		if parsed, err := time.Parse(layout, trimmed); err == nil {
+			day := parsed.Format("2006-01-02")
+			return &day
+		}
+	}
+	return nil
 }
 
 func toSet(days []string) map[string]bool {

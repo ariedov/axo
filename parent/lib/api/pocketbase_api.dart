@@ -245,11 +245,119 @@ class PocketBaseAxoApi implements AxoApi {
     final record = await _guard(
       () => _pb
           .collection('strike_commands')
-          .create(
-            body: {'device': deviceId, 'action': action.name},
-          ),
+          .create(body: {'device': deviceId, 'action': action.name}),
     );
     return StrikeCommand.fromJson(record.data);
+  }
+
+  @override
+  Future<List<PointCommand>> fetchPointCommands(
+    String deviceId, {
+    int limit = 20,
+  }) async {
+    final records = await _guard(
+      () => _pb
+          .collection('point_commands')
+          .getList(
+            perPage: limit,
+            filter: _deviceFilter(deviceId),
+            sort: '-created',
+          ),
+    );
+    return [
+      for (final record in records.items) PointCommand.fromJson(record.data),
+    ];
+  }
+
+  @override
+  Future<PointCommand> adjustPoints({
+    required String deviceId,
+    required int delta,
+    required String title,
+  }) async {
+    if (delta == 0) {
+      throw const AxoApiException('Points amount must not be zero.');
+    }
+    final reason = title.trim();
+    if (reason.isEmpty) {
+      throw const AxoApiException('Say what the points are for.');
+    }
+    final record = await _guard(
+      () => _pb
+          .collection('point_commands')
+          .create(body: {'device': deviceId, 'delta': delta, 'title': reason}),
+    );
+    return PointCommand.fromJson(record.data);
+  }
+
+  @override
+  Future<List<AxoGoal>> fetchGoals(String deviceId) async {
+    final records = await _guard(
+      () => _pb
+          .collection('goals')
+          .getFullList(
+            filter: '${_deviceFilter(deviceId)} && archived=false',
+            sort: 'created',
+          ),
+    );
+    return [for (final record in records) AxoGoal.fromJson(record.data)];
+  }
+
+  @override
+  Future<AxoGoal> createGoal({
+    required String deviceId,
+    required String goalId,
+    required GoalDraft draft,
+  }) async {
+    final record = await _guard(
+      () => _pb
+          .collection('goals')
+          .create(
+            body: {
+              'device': deviceId,
+              'goalId': goalId,
+              'source': 'parent',
+              'archived': false,
+              ...draft.toJson(),
+            },
+          ),
+    );
+    return AxoGoal.fromJson(record.data);
+  }
+
+  @override
+  Future<AxoGoal> updateGoal({
+    required String recordId,
+    required GoalDraft draft,
+  }) async {
+    final record = await _guard(
+      () => _pb
+          .collection('goals')
+          .update(recordId, body: {'source': 'parent', ...draft.toJson()}),
+    );
+    return AxoGoal.fromJson(record.data);
+  }
+
+  @override
+  Future<void> archiveGoal(String recordId) async {
+    await _guard(
+      () => _pb
+          .collection('goals')
+          .update(recordId, body: {'source': 'parent', 'archived': true}),
+    );
+  }
+
+  @override
+  Future<AxoGoal> markGoalRedeemed({required String recordId}) async {
+    final record = await _guard(
+      () => _pb
+          .collection('goals')
+          .update(
+            recordId,
+            body: {'source': 'parent', 'completedOn': dayKey(DateTime.now())},
+          ),
+    );
+    return AxoGoal.fromJson(record.data);
   }
 
   @override
@@ -316,13 +424,15 @@ class PocketBaseAxoApi implements AxoApi {
     required TaskDraft draft,
   }) async {
     final record = await _guard(
-      () => _pb.collection('tasks').update(
-        recordId,
-        // Every parent write takes ownership of the definition, so the
-        // backend can tell a parent's edit apart from a kid upload and keep
-        // it from being overwritten by a stale export.
-        body: {'source': 'parent', ...draft.toJson()},
-      ),
+      () => _pb
+          .collection('tasks')
+          .update(
+            recordId,
+            // Every parent write takes ownership of the definition, so the
+            // backend can tell a parent's edit apart from a kid upload and keep
+            // it from being overwritten by a stale export.
+            body: {'source': 'parent', ...draft.toJson()},
+          ),
     );
     return AxoTask.fromJson(record.data);
   }
@@ -382,10 +492,7 @@ class PocketBaseAxoApi implements AxoApi {
     try {
       return await request();
     } on ClientException catch (error) {
-      throw AxoApiException(
-        _message(error),
-        statusCode: error.statusCode,
-      );
+      throw AxoApiException(_message(error), statusCode: error.statusCode);
     } on AxoApiException {
       rethrow;
     } catch (error) {

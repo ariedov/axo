@@ -117,21 +117,29 @@ GET /api/axo/changes?since=2026-12-12T09:00:00Z
 Authorization: Bearer axo_9f2…
 ```
 
-Returns `tasks`, `taskStatuses` and `days` rows updated after `since` (all rows
-when `since` is omitted), the child's `strikes` commands that are still pending,
-any parent `events` still waiting to be acked, plus `serverTime` and the current
-`state`. Apply those before exporting, otherwise a stale export can undo a
-verification the parent made in the last few minutes. The server protects
-parent edits newer than the upload's `exportedAt`: both task definitions
-(`source == "parent"`, for a rename or reprice the parent just made) and status
-rows (`updatedBy == "parent"`) are kept over an upload that predates them.
+Returns `tasks`, `taskStatuses`, `days` and `goals` rows updated after `since`
+(all rows when `since` is omitted), the child's `strikes` and `pointCommands`
+that are still pending, any parent `events` still waiting to be acked, plus
+`serverTime` and the current `state`. Apply those before exporting, otherwise a
+stale export can undo a verification the parent made in the last few minutes.
+The server protects parent edits newer than the upload's `exportedAt`: task
+definitions and goals (`source == "parent"`, for a rename, reprice or archive
+the parent just made) and status rows (`updatedBy == "parent"`) are kept over an
+upload that predates them.
+
+For goals, `archived: true` means "remove this goal on the phone"; an active row
+joins or edits the local goal list, keeping its `completedOn`. `goals` rows are
+the parent's authoritative edits, so pull them before uploading and let the
+phone, not a stale export, keep a newer parent goal.
 
 `events` is the outbox of parent actions (new/edited/archived tasks, a task
-marked ready or verified, a strike) that the phone has not acked yet. Each row
-is `{id, kind, data}` with a structured `data` payload (task id, task name,
-points, day, who gave a strike). A row appears here until it is acked with
-`/api/axo/events/applied` — exactly like `strikes` — so a missed push is still
-delivered by the next pull, and the phone's event-id ledger stops a duplicate.
+marked ready or verified, a strike, a point award or retraction, a goal added,
+edited or archived) that the phone has not acked yet. Each row is
+`{id, kind, data}` with a structured `data` payload (task/goal id and name,
+points or signed delta, day, who gave a strike, the reason for a point change).
+A row appears here until it is acked with `/api/axo/events/applied` — exactly
+like `strikes` — so a missed push is still delivered by the next pull, and the
+phone's event-id ledger stops a duplicate.
 
 ### 4a. Register for push notifications
 
@@ -147,9 +155,10 @@ Authorization: Bearer axo_…
 `200 OK` → `{"registered":true}`. When a parent action happens, the server
 writes the `push_events` row described above and, if a subscription exists,
 fires a **data-only** FCM message — `app` (`"axo"`, so the phone ignores other
-messages in the same Firebase project), `event`, `kind`, `taskId`, `taskTitle`,
-`points`, `day`, `by` — so the phone can render its own localized copy and show
-an OS notification while the app is closed. Without credentials
+messages in the same Firebase project), `event`, `kind`, plus fields such as
+`taskId`, `taskTitle`/`title`, `goalId`, `cost`, `points`, `day`, `by` — so the
+phone can render its own localized copy and show an OS notification while the
+app is closed. Without credentials
 (`--axoFcmCredentials` unset) events are still recorded but no push is sent;
 the pull delivers them anyway.
 
@@ -292,6 +301,69 @@ Authorization: Bearer axo_…
 which marks the given commands applied (`{"applied":1}`) so they are not handed
 out twice.
 
+### Points
+
+A parent can award or retract points with a reason. Points travel as commands
+too: the parent queues a signed `delta` and a `title`, and the child's phone
+applies it through its own `adjustPoints` (clamped at zero) and acks it. The kid
+app stays the only writer of `device_state`, so an upload never undoes a
+parent's point change.
+
+```json
+POST /api/collections/point_commands/records
+{"device":"<id>","delta":5,"title":"Helped with dishes"}
+{"device":"<id>","delta":-3,"title":"Extra game round"}
+```
+
+`delta` must not be zero and `title` (the reason) is required; `by` is filled
+from the parent's account when omitted. Rows stay pending (`appliedAt` empty)
+until the phone applies them; the list doubles as the history:
+
+```
+GET /api/collections/point_commands/records?filter=device="<id>"&sort=-created&perPage=20
+```
+
+Kid side: `pointCommands` in `GET /api/axo/changes` and
+
+```
+POST /api/axo/points/applied
+Authorization: Bearer axo_…
+{"ids":["<commandId>"]}
+```
+
+Each command also creates a `points_added` or `points_removed` push event with
+`{title, points (signed delta), by}`.
+
+### Goals (parent-created)
+
+Goals are ordinary `goals` rows; a parent creates, edits or archives them through
+the collection REST API. A parent write sets `source: "parent"` (the hook does
+this too), and a later upload from the kid app gives the row back to `"kid"`
+once its export is newer.
+
+```json
+POST /api/collections/goals/records
+{"device":"<id>","goalId":"<uuid v4>","title":"Ice cream","cost":50,
+ "icon":"gift","source":"parent","archived":false}
+```
+
+Edit, remove (archive), or mark redeemed:
+
+```
+PATCH /api/collections/goals/records/<recordId>
+{"title":"Park trip","cost":80,"source":"parent"}
+{"archived":true,"source":"parent"}
+{"completedOn":"2026-12-12","source":"parent"}
+```
+
+A blank title or a cost below 1 is refused. Each write records `goal_added`,
+`goal_updated`, `goal_archived` or (for a newly set `completedOn`)
+`goal_redeemed` in `push_events`, and the kid app pulls the changed goal rows
+through `GET /api/axo/changes`. The kid app merges `completedOn` for an active
+goal while preserving a completion date it already has locally. Parent
+redemption does not change the child's points; points stay phone-owned and are
+adjusted through `point_commands`.
+
 ### Linking flow
 
 1. `POST /api/axo/link/new` (parent auth) → `{"id","code","url","expiresAt"}`.
@@ -334,11 +406,12 @@ one).
 | `tasks` | `device`, `taskId`, `title`, `points`, `icon`, `optional`, `todayOnly`, `weekdays`, `day`, `archived`, `source` (`kid`/`parent`) |
 | `task_statuses` | `device`, `day`, `taskId`, `status` (`pending`/`submitted`/`verified`), `title`, `points`, `icon`, `optional`, `updatedBy` |
 | `days` | `device`, `day`, `completed`, `total`, `bonus`, `locked`, `highlight` |
-| `goals` | `device`, `goalId`, `title`, `cost`, `icon`, `completedOn`, `archived` |
+| `goals` | `device`, `goalId`, `title`, `cost`, `icon`, `completedOn`, `archived`, `source` (`kid`/`parent`) |
 | `game_plays` | `device`, `gameId`, `at` |
 | `timer_sessions` | `device`, `sessionId`, `reason`, `targetMillis`, `elapsedMillis`, `startedAt`, `endedAt`, `runningSince`, `status` |
 | `strike_commands` | `device`, `action` (`add`/`clear`), `by`, `appliedAt` (empty while pending) |
-| `push_events` | `device`, `kind` (`task_added`/`task_updated`/`task_archived`/`task_verified`/`task_submitted`/`strike_added`/`strike_cleared`), `taskId`, `title`, `data` (structured payload), `ackedAt` (empty while pending) |
+| `point_commands` | `device`, `delta` (signed, non-zero), `title` (why), `by`, `appliedAt` (empty while pending) |
+| `push_events` | `device`, `kind` (`task_added`/`task_updated`/`task_archived`/`task_verified`/`task_submitted`/`strike_added`/`strike_cleared`/`points_added`/`points_removed`/`goal_added`/`goal_updated`/`goal_archived`/`goal_redeemed`), `taskId`, `title`, `data` (structured payload), `ackedAt` (empty while pending) |
 | `push_subscriptions` | one per device: `device`, `token` (FCM), `platform` |
 | `badges` | `device`, `badgeId`, `earnedOn` |
 | `uploads` | `device`, `exportedAt`, `format`, `appVersion`, `raw` (the file), counts |

@@ -196,13 +196,16 @@ class RewardGoal {
     );
   }
 
-  Map<String, dynamic> toJson() => {
-    'id': id,
-    'title': title,
-    'cost': cost,
-    'icon': icon,
-    if (completedOn != null) 'completedOn': completedOn,
-  };
+  Map<String, dynamic> toJson() {
+    final completed = goalDay(completedOn);
+    return {
+      'id': id,
+      'title': title,
+      'cost': cost,
+      'icon': icon,
+      if (completed != null) 'completedOn': completed,
+    };
+  }
 
   factory RewardGoal.fromJson(Map<String, dynamic> json) {
     return RewardGoal(
@@ -210,9 +213,19 @@ class RewardGoal {
       title: json['title'] as String,
       cost: json['cost'] as int,
       icon: json['icon'] as String? ?? 'star',
-      completedOn: json['completedOn'] as String?,
+      completedOn: goalDay(json['completedOn'] as String?),
     );
   }
+}
+
+/// Canonical `YYYY-MM-DD` for a redeemed goal. Older backups stored a full ISO
+/// timestamp, which the parent server normaliser used to reject and drop.
+String? goalDay(String? value) {
+  final trimmed = value?.trim();
+  if (trimmed == null || trimmed.isEmpty) return null;
+  final parsed = DateTime.tryParse(trimmed);
+  if (parsed == null) return trimmed;
+  return stampFromDate(parsed.toLocal());
 }
 
 class DayProgress {

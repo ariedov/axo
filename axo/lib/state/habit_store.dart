@@ -28,6 +28,7 @@ import '../data/parent_auth.dart';
 import '../data/parent_event.dart';
 import '../data/parent_events_repository.dart';
 import '../data/parent_notifications.dart';
+import '../data/point_commands_repository.dart';
 import '../data/points_repository.dart';
 import '../data/reminder_settings.dart';
 import '../data/reminders.dart';
@@ -65,6 +66,7 @@ class HabitStore extends ChangeNotifier {
     required this.historyRepo,
     OnboardingFlags? onboardingFlags,
     StrikesRepository? strikesRepo,
+    PointCommandsRepository? pointCommandsRepo,
     AxoRepository? axoRepo,
     GameLimitRepository? gameLimitRepo,
     CompletionBonusRepository? completionBonusRepo,
@@ -85,6 +87,8 @@ class HabitStore extends ChangeNotifier {
     this.reloadStorage,
   }) : onboardingFlags = onboardingFlags ?? InMemoryOnboardingFlags(),
        strikesRepo = strikesRepo ?? InMemoryStrikesRepository(),
+       pointCommandsRepo =
+           pointCommandsRepo ?? InMemoryPointCommandsRepository(),
        axoRepo = axoRepo ?? InMemoryAxoRepository(),
        gameLimitRepo = gameLimitRepo ?? InMemoryGameLimitRepository(),
        completionBonusRepo =
@@ -114,6 +118,7 @@ class HabitStore extends ChangeNotifier {
   final DayHistoryRepository historyRepo;
   final OnboardingFlags onboardingFlags;
   final StrikesRepository strikesRepo;
+  final PointCommandsRepository pointCommandsRepo;
   final AxoRepository axoRepo;
   final GameLimitRepository gameLimitRepo;
   final CompletionBonusRepository completionBonusRepo;
@@ -180,6 +185,10 @@ class HabitStore extends ChangeNotifier {
   /// Parent strike commands already applied here (oldest first), kept so a
   /// failed ack cannot apply the same strike twice.
   List<String> appliedStrikeCommands = [];
+
+  /// Parent point commands already applied here (oldest first), for the same
+  /// lost-ack protection.
+  List<String> appliedPointCommands = [];
   bool gameLimitEnabled = AppConfig.defaultGameLimitEnabled;
   int rewardedPlays = AppConfig.rewardedPlays;
   int playLimitMinutes = AppConfig.playLimitMinutes;
@@ -223,7 +232,9 @@ class HabitStore extends ChangeNotifier {
 
   int lastAppliedTasks = 0;
   int lastAppliedStatuses = 0;
+  int lastAppliedGoals = 0;
   int lastAppliedStrikes = 0;
+  int lastAppliedPoints = 0;
   int lastAppliedEvents = 0;
 
   /// Parent events waiting for the app to surface (in-app banner when the app
@@ -350,6 +361,7 @@ class HabitStore extends ChangeNotifier {
     axo = (await axoRepo.load()).startingDay(todayStamp(now()));
     await axoRepo.save(axo);
     await _loadStrikes();
+    await _loadPointCommands();
     await _loadGameLimit();
     await _loadCompletionBonus();
     await _loadDayHighlightSettings();
@@ -595,6 +607,17 @@ class HabitStore extends ChangeNotifier {
     await _persistGameLimit();
     await _prunePlays();
     notifyListeners();
+  }
+
+  Future<void> _loadPointCommands() async {
+    final snapshot = await pointCommandsRepo.load();
+    appliedPointCommands = snapshot.appliedCommands;
+  }
+
+  Future<void> _persistPointCommands() {
+    return pointCommandsRepo.save(
+      PointCommandsSnapshot(appliedCommands: appliedPointCommands),
+    );
   }
 
   Future<void> _loadStrikes() async {
@@ -1305,7 +1328,7 @@ class HabitStore extends ChangeNotifier {
     goals = [
       for (final item in goals)
         if (item.id == goalId)
-          item.copyWith(completedOn: now().toIso8601String())
+          item.copyWith(completedOn: todayStamp(now()))
         else
           item,
     ];
@@ -1729,7 +1752,9 @@ class HabitStore extends ChangeNotifier {
     syncFailure = null;
     lastAppliedTasks = 0;
     lastAppliedStatuses = 0;
+    lastAppliedGoals = 0;
     lastAppliedStrikes = 0;
+    lastAppliedPoints = 0;
     lastAppliedEvents = 0;
     seenParentEvents = [];
     pendingParentEvents.clear();
@@ -1859,10 +1884,16 @@ class HabitStore extends ChangeNotifier {
       await refreshParentEventsFromStorage();
       lastAppliedTasks = await _applyRemoteTasks(changes.tasks);
       lastAppliedStatuses = await _applyRemoteStatuses(changes.statuses);
+      lastAppliedGoals = await _applyRemoteGoals(changes.goals);
       lastAppliedStrikes = await _applyStrikeCommands(
         api,
         token,
         changes.strikeCommands,
+      );
+      lastAppliedPoints = await _applyPointCommands(
+        api,
+        token,
+        changes.pointCommands,
       );
       lastAppliedEvents = await _applyParentEvents(api, token, changes.events);
       await _uploadIfChanged(api, token);
@@ -1923,6 +1954,94 @@ class HabitStore extends ChangeNotifier {
         ),
       );
       applied += 1;
+    }
+    return applied;
+  }
+
+  /// Goals a parent added, edited, archived or marked redeemed arrive through
+  /// /changes. A new goal joins the local list; an archived one is removed; an
+  /// edit keeps the local completion date (the child's redemption is not
+  /// undone by a rename); a parent's redemption marks an active goal completed
+  /// while keeping any local date the child already has. Points stay
+  /// phone-owned and are not changed here.
+  Future<int> _applyRemoteGoals(List<AxoRemoteGoal> rows) async {
+    var applied = 0;
+    for (final row in rows) {
+      if (row.goalId.isEmpty) continue;
+      final index = goals.indexWhere((goal) => goal.id == row.goalId);
+      if (row.archived) {
+        if (index == -1) continue;
+        await deleteGoal(row.goalId);
+        applied += 1;
+        continue;
+      }
+      final title = row.title.trim();
+      if (title.isEmpty || row.cost <= 0) continue;
+      final icon = row.icon.isEmpty ? 'star' : row.icon;
+      final completedOn = row.completedOn;
+      if (index != -1) {
+        final local = goals[index];
+        final needsCompletion = completedOn != null && !local.isCompleted;
+        if (local.title == title &&
+            local.cost == row.cost &&
+            local.icon == icon &&
+            !needsCompletion) {
+          continue;
+        }
+      }
+      await upsertGoal(
+        RewardGoal(
+          id: row.goalId,
+          title: title,
+          cost: row.cost,
+          icon: icon,
+          completedOn: completedOn,
+        ),
+      );
+      applied += 1;
+    }
+    return applied;
+  }
+
+  /// A parent's point award or retraction arrives as a command. The delta goes
+  /// through [adjustPoints] so clamping at zero and the upload schedule stay
+  /// exactly the same as a change made on the phone.
+  ///
+  /// Applied ids are remembered before the ack, so a lost ack re-offers the
+  /// command without applying it twice.
+  Future<int> _applyPointCommands(
+    AxoApi api,
+    String token,
+    List<AxoPointCommand> commands,
+  ) async {
+    if (commands.isEmpty) return 0;
+    final acked = <String>[];
+    var applied = 0;
+    for (final command in commands) {
+      if (command.id.isEmpty) continue;
+      if (appliedPointCommands.contains(command.id)) {
+        acked.add(command.id);
+        continue;
+      }
+      if (command.delta != 0) {
+        await adjustPoints(command.delta);
+      }
+      appliedPointCommands = [...appliedPointCommands, command.id];
+      if (appliedPointCommands.length > _strikeLedgerCap) {
+        appliedPointCommands = appliedPointCommands.sublist(
+          appliedPointCommands.length - _strikeLedgerCap,
+        );
+      }
+      await _persistPointCommands();
+      acked.add(command.id);
+      applied += 1;
+    }
+    if (acked.isNotEmpty) {
+      try {
+        await api.ackPoints(token: token, ids: acked);
+      } on AxoApiException {
+        // The ledger above already stops a second apply; the next sync retries.
+      }
     }
     return applied;
   }

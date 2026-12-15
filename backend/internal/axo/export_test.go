@@ -171,6 +171,45 @@ func TestCountDayHonoursWeekdaysAndOptional(t *testing.T) {
 	}
 }
 
+func TestNormalizeGoalCompletedOnAcceptsDayAndTimestamp(t *testing.T) {
+	const raw = `{
+	  "app":"axo","format":2,"exportedAt":"2026-12-12T10:00:00.000Z",
+	  "data":{
+	    "points":0,
+	    "tasks":{"day":"2026-12-12","tasks":[]},
+	    "goals":[
+	      {"id":"day","title":"Day","cost":10,"icon":"gift","completedOn":"2026-12-10"},
+	      {"id":"local","title":"Local","cost":10,"icon":"gift","completedOn":"2026-12-11T18:20:30.000"},
+	      {"id":"zoned","title":"Zoned","cost":10,"icon":"gift","completedOn":"2026-12-12T23:30:00.000Z"},
+	      {"id":"bad","title":"Bad","cost":10,"icon":"gift","completedOn":"tomorrow"}
+	    ],
+	    "history":{"days":{}},
+	    "gamePlays":{"rounds":[]}
+	  }
+	}`
+	export, err := Parse([]byte(raw))
+	if err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+	snapshot := Normalize(export)
+	got := map[string]*string{}
+	for _, goal := range snapshot.Goals {
+		got[goal.ID] = goal.CompletedOn
+	}
+	for id, want := range map[string]string{
+		"day":   "2026-12-10",
+		"local": "2026-12-11",
+		"zoned": "2026-12-12",
+	} {
+		if got[id] == nil || *got[id] != want {
+			t.Errorf("%s completedOn = %v, want %s", id, got[id], want)
+		}
+	}
+	if got["bad"] != nil {
+		t.Errorf("bad completedOn = %q, want nil", *got["bad"])
+	}
+}
+
 func TestNormalizeDedupesRunningTimer(t *testing.T) {
 	const raw = `{
 	  "app":"axo","format":2,"exportedAt":"2026-12-12T10:00:00.000Z",

@@ -151,7 +151,7 @@ func (s *Server) importExport(device *core.Record, snap *axo.Snapshot, raw []byt
 		if err := importDays(tx, device, snap, stats); err != nil {
 			return err
 		}
-		if err := importGoals(tx, device, snap, stats); err != nil {
+		if err := importGoals(tx, device, snap, stats, opts); err != nil {
 			return err
 		}
 		if err := importPlays(tx, device, snap, stats); err != nil {
@@ -391,7 +391,7 @@ func importDays(tx core.App, device *core.Record, snap *axo.Snapshot, stats *imp
 	return nil
 }
 
-func importGoals(tx core.App, device *core.Record, snap *axo.Snapshot, stats *importStats) error {
+func importGoals(tx core.App, device *core.Record, snap *axo.Snapshot, stats *importStats, opts importOptions) error {
 	collection, err := tx.FindCollectionByNameOrId("goals")
 	if err != nil {
 		return err
@@ -413,13 +413,25 @@ func importGoals(tx core.App, device *core.Record, snap *axo.Snapshot, stats *im
 			record = core.NewRecord(collection)
 			record.Set("device", device.Id)
 			record.Set("goalId", goal.ID)
+			record.Set("source", "kid")
 			created = true
+		}
+		// A parent's edit or archive made after this export wins, the same way
+		// task edits and status decisions are protected from a stale upload.
+		if !opts.Authoritative &&
+			!created &&
+			record.GetString("source") == "parent" &&
+			record.GetDateTime("updated").Time().After(snap.ExportedAt) {
+			continue
 		}
 		values := map[string]any{
 			"title":    goal.Title,
 			"cost":     goal.Cost,
 			"icon":     goal.Icon,
 			"archived": false,
+		}
+		if !opts.Authoritative {
+			values["source"] = "kid"
 		}
 		if goal.CompletedOn != nil {
 			values["completedOn"] = *goal.CompletedOn
@@ -434,6 +446,11 @@ func importGoals(tx core.App, device *core.Record, snap *axo.Snapshot, stats *im
 	}
 	for id, record := range byID {
 		if seen[id] || record.GetBool("archived") {
+			continue
+		}
+		if !opts.Authoritative &&
+			record.GetString("source") == "parent" &&
+			record.GetDateTime("updated").Time().After(snap.ExportedAt) {
 			continue
 		}
 		record.Set("archived", true)

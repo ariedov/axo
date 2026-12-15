@@ -129,6 +129,103 @@ class StrikeCommand {
   );
 }
 
+/// A parent's point award or retraction queued for the child's phone
+/// (`point_commands`). The phone applies the delta and acks it; the parent
+/// never edits `device_state.points` directly.
+class PointCommand {
+  const PointCommand({
+    required this.id,
+    required this.delta,
+    required this.title,
+    this.by,
+    this.appliedAt,
+    this.createdAt,
+  });
+
+  final String id;
+
+  /// Positive awards points, negative takes them away.
+  final int delta;
+
+  /// What the points were awarded or retracted for.
+  final String title;
+  final String? by;
+
+  /// When the phone applied it; null while still waiting.
+  final DateTime? appliedAt;
+  final DateTime? createdAt;
+
+  bool get isPending => appliedAt == null;
+  bool get isAward => delta > 0;
+  int get amount => delta.abs();
+
+  factory PointCommand.fromJson(Map<String, dynamic> json) => PointCommand(
+    id: json['id']?.toString() ?? '',
+    delta: _int(json['delta']),
+    title: json['title']?.toString() ?? '',
+    by: json['by']?.toString(),
+    appliedAt: parseServerDate(json['appliedAt']),
+    createdAt: parseServerDate(json['created']),
+  );
+}
+
+/// A goal saved in the child's app (`goals` collection).
+class AxoGoal {
+  const AxoGoal({
+    required this.recordId,
+    required this.goalId,
+    required this.title,
+    required this.cost,
+    this.icon = 'star',
+    this.completedOn,
+    this.archived = false,
+    this.source = 'kid',
+  });
+
+  /// Server record id (empty before the goal is created).
+  final String recordId;
+  final String goalId;
+  final String title;
+  final int cost;
+  final String icon;
+
+  /// `YYYY-MM-DD` when the child redeemed it, if they have.
+  final String? completedOn;
+  final bool archived;
+  final String source;
+
+  bool get isCompleted => completedOn != null && completedOn!.isNotEmpty;
+
+  factory AxoGoal.fromJson(Map<String, dynamic> json) {
+    final completedOn = (json['completedOn']?.toString() ?? '').trim();
+    return AxoGoal(
+      recordId: json['id']?.toString() ?? '',
+      goalId: json['goalId']?.toString() ?? '',
+      title: json['title']?.toString() ?? '',
+      cost: _int(json['cost']),
+      icon: json['icon']?.toString() ?? 'star',
+      completedOn: completedOn.isEmpty ? null : completedOn,
+      archived: json['archived'] == true,
+      source: json['source']?.toString() ?? 'kid',
+    );
+  }
+}
+
+/// The values the parent can edit on a goal.
+class GoalDraft {
+  const GoalDraft({
+    required this.title,
+    required this.cost,
+    this.icon = 'gift',
+  });
+
+  final String title;
+  final int cost;
+  final String icon;
+
+  Map<String, dynamic> toJson() => {'title': title, 'cost': cost, 'icon': icon};
+}
+
 /// What a `strike_commands` row asks the phone to do.
 enum StrikeAction {
   add,

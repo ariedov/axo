@@ -42,6 +42,9 @@ type Server struct {
 
 // Register wires all Axo routes.
 func Register(app core.App, r *router.Router[*core.RequestEvent], publicURL, fcmCredentials string) {
+	if err := RepairGoalCompletions(app); err != nil {
+		log.Printf("goal completion repair skipped: %v", err)
+	}
 	s := &Server{
 		app:       app,
 		publicURL: strings.TrimRight(publicURL, "/"),
@@ -68,6 +71,7 @@ func Register(app core.App, r *router.Router[*core.RequestEvent], publicURL, fcm
 	api.POST("/import", s.handleParentImport).Bind(apis.RequireAuth("users"))
 	api.GET("/changes", s.handleChanges)
 	api.POST("/strikes/applied", s.handleStrikeCommandsApplied)
+	api.POST("/points/applied", s.handlePointCommandsApplied)
 	// The kid app registers its FCM token and acks the events it has shown;
 	// both are device-token calls, like the rest of the kid contract.
 	api.POST("/push/register", s.handlePushRegister)
@@ -121,6 +125,46 @@ func Register(app core.App, r *router.Router[*core.RequestEvent], publicURL, fcm
 	app.OnRecordCreateRequest("devices").BindFunc(validateDeviceName)
 	app.OnRecordUpdateRequest("devices").BindFunc(validateDeviceName)
 
+	// A parent awards or retracts points with a reason; the phone applies the
+	// delta, so zero changes and blank reasons are refused up front.
+	app.OnRecordCreateRequest("point_commands").BindFunc(func(e *core.RecordRequestEvent) error {
+		if e.Record.GetInt("delta") == 0 {
+			return e.BadRequestError(`"delta" must not be zero`, nil)
+		}
+		title := strings.TrimSpace(e.Record.GetString("title"))
+		if title == "" {
+			return e.BadRequestError(`"title" must say what the points are for`, nil)
+		}
+		e.Record.Set("title", title)
+		if strings.TrimSpace(e.Record.GetString("by")) == "" && e.Auth != nil {
+			name := strings.TrimSpace(e.Auth.GetString("name"))
+			if name == "" {
+				name = e.Auth.GetString("email")
+			}
+			e.Record.Set("by", name)
+		}
+		return e.Next()
+	})
+
+	// Parent-written goals take ownership so a stale upload cannot rewrite or
+	// archive them, the same protection tasks get through their source field.
+	validateGoal := func(e *core.RecordRequestEvent) error {
+		title := strings.TrimSpace(e.Record.GetString("title"))
+		if title == "" {
+			return e.BadRequestError("Give the goal a name.", nil)
+		}
+		if e.Record.GetInt("cost") < 1 {
+			return e.BadRequestError("A goal must cost at least 1 point.", nil)
+		}
+		completedOn := strings.TrimSpace(e.Record.GetString("completedOn"))
+		e.Record.Set("completedOn", completedOn)
+		e.Record.Set("title", title)
+		e.Record.Set("source", "parent")
+		return e.Next()
+	}
+	app.OnRecordCreateRequest("goals").BindFunc(validateGoal)
+	app.OnRecordUpdateRequest("goals").BindFunc(validateGoal)
+
 	// Parent-authored notifications. Request hooks are the right boundary: they
 	// fire only for PocketBase REST calls, which is how the parent app writes.
 	// The kid's own uploads and a parent's file restores go through the custom
@@ -130,6 +174,9 @@ func Register(app core.App, r *router.Router[*core.RequestEvent], publicURL, fcm
 	app.OnRecordCreateRequest("task_statuses").BindFunc(s.notifyTaskStatus)
 	app.OnRecordUpdateRequest("task_statuses").BindFunc(s.notifyTaskStatus)
 	app.OnRecordCreateRequest("strike_commands").BindFunc(s.notifyStrike)
+	app.OnRecordCreateRequest("point_commands").BindFunc(s.notifyPointCommand)
+	app.OnRecordCreateRequest("goals").BindFunc(s.notifyGoalCreated)
+	app.OnRecordUpdateRequest("goals").BindFunc(s.notifyGoalUpdated)
 
 	// A parent creates an MCP access key in the dashboard. Leaving `key` blank
 	// auto-generates a strong random key; a provided key is hashed instead. The

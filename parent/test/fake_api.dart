@@ -14,7 +14,10 @@ class FakeAxoApi implements AxoApi {
     this.plays = const {},
     this.timers = const {},
     this.strikeCommands = const {},
+    this.pointCommands = const {},
+    this.goals = const {},
     this.strikesMissing = false,
+    this.pointsMissing = false,
     this.signInError,
   });
 
@@ -27,16 +30,33 @@ class FakeAxoApi implements AxoApi {
   Map<String, List<GamePlay>> plays;
   Map<String, List<TimerSession>> timers;
   Map<String, List<StrikeCommand>> strikeCommands;
+  Map<String, List<PointCommand>> pointCommands;
+  Map<String, List<AxoGoal>> goals;
 
   /// Pretends the deployed backend has no `strike_commands` collection.
   bool strikesMissing;
+
+  /// Pretends the deployed backend has no `point_commands` collection.
+  bool pointsMissing;
   String? signInError;
 
   /// Commands queued during a test, newest first.
   final Map<String, List<StrikeCommand>> _ownCommands = {};
+  final Map<String, List<PointCommand>> _ownPointCommands = {};
 
   /// Every strike a parent asked for, in order.
   final List<({String deviceId, StrikeAction action})> strikeRequests = [];
+
+  /// Every point change a parent queued, in order.
+  final List<({String deviceId, int delta, String title})> pointRequests = [];
+
+  /// Goals created, edited and archived during a test, in order.
+  final List<({String deviceId, String goalId, GoalDraft draft})> createdGoals =
+      [];
+  final List<({String recordId, GoalDraft draft})> updatedGoals = [];
+  final List<String> archivedGoalIds = [];
+  final List<String> redeemedGoalIds = [];
+  int _goalCounter = 0;
 
   String? linkedDeviceId;
   LinkCode nextLinkCode = const LinkCode(id: 'lc1', code: '123456', url: '');
@@ -214,6 +234,175 @@ class FakeAxoApi implements AxoApi {
       ...(_ownCommands[deviceId] ?? strikeCommands[deviceId] ?? const []),
     ];
     return command;
+  }
+
+  @override
+  Future<List<PointCommand>> fetchPointCommands(
+    String deviceId, {
+    int limit = 20,
+  }) async {
+    if (pointsMissing) {
+      throw const AxoApiException(
+        'Not found on the Axo server.',
+        statusCode: 404,
+      );
+    }
+    return (_ownPointCommands[deviceId] ?? pointCommands[deviceId] ?? const [])
+        .take(limit)
+        .toList();
+  }
+
+  @override
+  Future<PointCommand> adjustPoints({
+    required String deviceId,
+    required int delta,
+    required String title,
+  }) async {
+    if (delta == 0) {
+      throw const AxoApiException('Points amount must not be zero.');
+    }
+    final reason = title.trim();
+    if (reason.isEmpty) {
+      throw const AxoApiException('Say what the points are for.');
+    }
+    pointRequests.add((deviceId: deviceId, delta: delta, title: reason));
+    final command = PointCommand(
+      id: 'pcmd-${pointRequests.length}',
+      delta: delta,
+      title: reason,
+      by: accountEmail,
+      createdAt: DateTime.now(),
+    );
+    _ownPointCommands[deviceId] = [
+      command,
+      ...(_ownPointCommands[deviceId] ?? pointCommands[deviceId] ?? const []),
+    ];
+    return command;
+  }
+
+  @override
+  Future<List<AxoGoal>> fetchGoals(String deviceId) async => [
+    for (final goal in goals[deviceId] ?? const <AxoGoal>[])
+      if (!goal.archived) goal,
+  ];
+
+  @override
+  Future<AxoGoal> createGoal({
+    required String deviceId,
+    required String goalId,
+    required GoalDraft draft,
+  }) async {
+    createdGoals.add((deviceId: deviceId, goalId: goalId, draft: draft));
+    _goalCounter++;
+    final goal = AxoGoal(
+      recordId: 'goal-rec-$_goalCounter',
+      goalId: goalId,
+      title: draft.title,
+      cost: draft.cost,
+      icon: draft.icon,
+      source: 'parent',
+    );
+    goals = {
+      ...goals,
+      deviceId: [...?goals[deviceId], goal],
+    };
+    return goal;
+  }
+
+  @override
+  Future<AxoGoal> updateGoal({
+    required String recordId,
+    required GoalDraft draft,
+  }) async {
+    updatedGoals.add((recordId: recordId, draft: draft));
+    final updated = goals.entries
+        .expand((entry) => entry.value)
+        .firstWhere(
+          (goal) => goal.recordId == recordId,
+          orElse: () => AxoGoal(
+            recordId: recordId,
+            goalId: 'goal-$recordId',
+            title: draft.title,
+            cost: draft.cost,
+            icon: draft.icon,
+            source: 'parent',
+          ),
+        );
+    final saved = AxoGoal(
+      recordId: updated.recordId,
+      goalId: updated.goalId,
+      title: draft.title,
+      cost: draft.cost,
+      icon: draft.icon,
+      completedOn: updated.completedOn,
+      source: 'parent',
+    );
+    goals = {
+      for (final entry in goals.entries)
+        entry.key: [
+          for (final goal in entry.value)
+            if (goal.recordId == recordId) saved else goal,
+        ],
+    };
+    return saved;
+  }
+
+  @override
+  Future<void> archiveGoal(String recordId) async {
+    archivedGoalIds.add(recordId);
+    goals = {
+      for (final entry in goals.entries)
+        entry.key: [
+          for (final goal in entry.value)
+            if (goal.recordId == recordId)
+              AxoGoal(
+                recordId: goal.recordId,
+                goalId: goal.goalId,
+                title: goal.title,
+                cost: goal.cost,
+                icon: goal.icon,
+                completedOn: goal.completedOn,
+                archived: true,
+                source: goal.source,
+              )
+            else
+              goal,
+        ],
+    };
+  }
+
+  @override
+  Future<AxoGoal> markGoalRedeemed({required String recordId}) async {
+    redeemedGoalIds.add(recordId);
+    final existing = goals.entries
+        .expand((entry) => entry.value)
+        .firstWhere(
+          (goal) => goal.recordId == recordId,
+          orElse: () => AxoGoal(
+            recordId: recordId,
+            goalId: 'goal-$recordId',
+            title: '',
+            cost: 0,
+          ),
+        );
+    final saved = AxoGoal(
+      recordId: existing.recordId,
+      goalId: existing.goalId,
+      title: existing.title,
+      cost: existing.cost,
+      icon: existing.icon,
+      completedOn: today,
+      archived: existing.archived,
+      source: 'parent',
+    );
+    goals = {
+      for (final entry in goals.entries)
+        entry.key: [
+          for (final goal in entry.value)
+            if (goal.recordId == recordId) saved else goal,
+        ],
+    };
+    return saved;
   }
 
   @override

@@ -54,12 +54,20 @@ badges).
 | Screen | Data |
 | --- | --- |
 | Children | `devices`, `device_state` (points, bond), today's `days` row |
-| Child | `tasks` (mandatory/optional), `task_statuses` for a day, last 7 `days`, `game_plays` + `timer_sessions` for today's activity, `days.highlight` for good things |
+| Child | `tasks` (mandatory/optional), `task_statuses` for a day, last 7 `days`, `goals`, `game_plays` + `timer_sessions` for today's activity, `days.highlight` for good things |
 | Task editor | creates/updates `tasks` with `source: parent`, archives on delete |
+| Points card | queues `point_commands` (signed `delta` + reason) for the kid app to apply; reads their pending/applied history |
+| Goals card | creates/edits/archives/marks goals redeemed (`completedOn`) with `source: parent`; the kid app merges them through `/changes` |
 
 Marking a task ready/verified writes `task_statuses` with `updatedBy: parent`;
 the kid app picks those changes up through `GET /api/axo/changes`. If the child
 has not uploaded a status row for that task yet, the parent app creates one.
+Awarding or retracting points with a reason writes a `point_commands` row (the
+phone applies the delta and acks it), and creating/editing/archiving/marking a
+goal redeemed writes a `goals` row the phone pulls on its next sync; both also
+produce push events for the child's notification. Marking a goal redeemed dates
+it for today and leaves the child's points unchanged — use the points card to
+adjust points separately.
 
 ## Activity, good things and the focus timer
 

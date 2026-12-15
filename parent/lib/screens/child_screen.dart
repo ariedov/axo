@@ -6,8 +6,11 @@ import '../models.dart';
 import '../strings.dart';
 import '../theme.dart';
 import '../util/dates.dart';
+import '../util/uuid.dart';
 import '../widgets/activity_card.dart';
 import '../widgets/day_picker.dart';
+import '../widgets/goals_card.dart';
+import '../widgets/points_card.dart';
 import '../widgets/snacks.dart';
 import '../widgets/status_chip.dart';
 import '../widgets/strikes_card.dart';
@@ -45,6 +48,12 @@ class _ChildScreenState extends State<ChildScreen> {
   List<StrikeCommand> _strikeCommands = const [];
   bool _strikesMissing = false;
   bool _strikeBusy = false;
+  List<PointCommand> _pointCommands = const [];
+  bool _pointsMissing = false;
+  bool _pointsBusy = false;
+  List<AxoGoal> _goals = const [];
+  bool _goalsMissing = false;
+  bool _goalsBusy = false;
 
   @override
   void initState() {
@@ -96,6 +105,44 @@ class _ChildScreenState extends State<ChildScreen> {
     }
   }
 
+  /// Point commands are a newer collection; an older backend hides the card
+  /// instead of offering buttons that cannot work.
+  Future<void> _loadPointCommands() async {
+    try {
+      final commands = await widget.api.fetchPointCommands(_device.id);
+      if (!mounted) return;
+      setState(() {
+        _pointCommands = commands;
+        _pointsMissing = false;
+      });
+    } on AxoApiException catch (error) {
+      if (!mounted) return;
+      if (!error.isMissing) return;
+      setState(() {
+        _pointCommands = const [];
+        _pointsMissing = true;
+      });
+    }
+  }
+
+  Future<void> _loadGoals() async {
+    try {
+      final goals = await widget.api.fetchGoals(_device.id);
+      if (!mounted) return;
+      setState(() {
+        _goals = goals;
+        _goalsMissing = false;
+      });
+    } on AxoApiException catch (error) {
+      if (!mounted) return;
+      if (!error.isMissing) return;
+      setState(() {
+        _goals = const [];
+        _goalsMissing = true;
+      });
+    }
+  }
+
   Future<void> _load() async {
     setState(() => _error = null);
     try {
@@ -115,6 +162,8 @@ class _ChildScreenState extends State<ChildScreen> {
       });
       await _loadActivity();
       await _loadStrikes();
+      await _loadPointCommands();
+      await _loadGoals();
     } on AxoApiException catch (error) {
       if (!mounted) return;
       setState(() {
@@ -331,11 +380,8 @@ class _ChildScreenState extends State<ChildScreen> {
   Future<void> _editTask(AxoTask task) async {
     final changed = await Navigator.of(context).push<bool>(
       MaterialPageRoute(
-        builder: (_) => TaskEditorScreen(
-          api: widget.api,
-          deviceId: _device.id,
-          task: task,
-        ),
+        builder: (_) =>
+            TaskEditorScreen(api: widget.api, deviceId: _device.id, task: task),
       ),
     );
     if (changed == true) await _load();
@@ -428,10 +474,7 @@ class _ChildScreenState extends State<ChildScreen> {
       confirm: S.addStrike,
     );
     if (confirmed != true) return;
-    await _queueStrike(
-      () => widget.api.giveStrike(_device.id),
-      S.strikeQueued,
-    );
+    await _queueStrike(() => widget.api.giveStrike(_device.id), S.strikeQueued);
   }
 
   Future<void> _clearStrikes() async {
@@ -469,6 +512,176 @@ class _ChildScreenState extends State<ChildScreen> {
       if (!mounted) return;
       setState(() => _strikeBusy = false);
       showErrorSnack(context, S.strikeFailed(error));
+    }
+  }
+
+  /// Queues a point award or retraction with a reason; the child's phone
+  /// applies it and reports back whether it landed.
+  Future<void> _adjustPoints({required bool award}) async {
+    if (_pointsBusy) return;
+    final entry = await showPointAdjustDialog(context, award: award);
+    if (entry == null || !mounted) return;
+    setState(() => _pointsBusy = true);
+    try {
+      final command = await widget.api.adjustPoints(
+        deviceId: _device.id,
+        delta: award ? entry.amount : -entry.amount,
+        title: entry.title,
+      );
+      if (!mounted) return;
+      setState(() {
+        _pointCommands = [command, ..._pointCommands];
+        _pointsBusy = false;
+      });
+      showInfoSnack(
+        context,
+        award ? S.pointsAwardQueued : S.pointsRetractQueued,
+      );
+    } on AxoApiException catch (error) {
+      if (!mounted) return;
+      setState(() => _pointsBusy = false);
+      showErrorSnack(context, error);
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _pointsBusy = false);
+      showErrorSnack(context, S.pointsFailed(error));
+    }
+  }
+
+  Future<void> _addGoal() async {
+    if (_goalsBusy) return;
+    final result = await showGoalEditorDialog(context);
+    final draft = result?.draft;
+    if (draft == null || !mounted) return;
+    setState(() => _goalsBusy = true);
+    try {
+      final saved = await widget.api.createGoal(
+        deviceId: _device.id,
+        goalId: generateUuidV4(),
+        draft: draft,
+      );
+      if (!mounted) return;
+      setState(() {
+        _goals = [..._goals, saved];
+        _goalsBusy = false;
+      });
+      showInfoSnack(context, S.goalSaved(saved.title));
+    } on AxoApiException catch (error) {
+      if (!mounted) return;
+      setState(() => _goalsBusy = false);
+      showErrorSnack(context, error);
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _goalsBusy = false);
+      showErrorSnack(context, S.saveGoalFailed(error));
+    }
+  }
+
+  Future<void> _editGoal(AxoGoal goal) async {
+    if (_goalsBusy) return;
+    final result = await showGoalEditorDialog(context, existing: goal);
+    if (result == null || !mounted) return;
+    if (result.remove) {
+      setState(() => _goalsBusy = true);
+      try {
+        await widget.api.archiveGoal(goal.recordId);
+        if (!mounted) return;
+        setState(() {
+          _goals = [
+            for (final existing in _goals)
+              if (existing.recordId != goal.recordId) existing,
+          ];
+          _goalsBusy = false;
+        });
+        showInfoSnack(context, S.goalArchived(goal.title));
+      } on AxoApiException catch (error) {
+        if (!mounted) return;
+        setState(() => _goalsBusy = false);
+        showErrorSnack(context, error);
+      } catch (error) {
+        if (!mounted) return;
+        setState(() => _goalsBusy = false);
+        showErrorSnack(context, S.saveGoalFailed(error));
+      }
+      return;
+    }
+    final draft = result.draft;
+    if (draft == null) return;
+    // Saving the editor without touching anything is a no-op: do not send a
+    // write or a parent event to the backend for unchanged goal content.
+    if (draft.title == goal.title &&
+        draft.cost == goal.cost &&
+        TaskIcons.canonical(draft.icon) == TaskIcons.canonical(goal.icon)) {
+      return;
+    }
+    setState(() => _goalsBusy = true);
+    try {
+      final saved = await widget.api.updateGoal(
+        recordId: goal.recordId,
+        draft: draft,
+      );
+      if (!mounted) return;
+      setState(() {
+        _goals = [
+          for (final existing in _goals)
+            if (existing.recordId == goal.recordId) saved else existing,
+        ];
+        _goalsBusy = false;
+      });
+      showInfoSnack(context, S.goalSaved(saved.title));
+    } on AxoApiException catch (error) {
+      if (!mounted) return;
+      setState(() => _goalsBusy = false);
+      showErrorSnack(context, error);
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _goalsBusy = false);
+      showErrorSnack(context, S.saveGoalFailed(error));
+    }
+  }
+
+  Future<void> _markGoalRedeemed(AxoGoal goal) async {
+    if (_goalsBusy || goal.isCompleted) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(S.redeemGoalQuestion),
+        content: Text(S.redeemGoalBody(goal.title)),
+        actions: [
+          TextButton(
+            key: const Key('goal-redeem-cancel'),
+            onPressed: () => Navigator.of(context).pop(false),
+            child: Text(S.cancel),
+          ),
+          FilledButton(
+            key: const Key('goal-redeem-confirm'),
+            onPressed: () => Navigator.of(context).pop(true),
+            child: Text(S.markGoalRedeemed),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    setState(() => _goalsBusy = true);
+    try {
+      final saved = await widget.api.markGoalRedeemed(recordId: goal.recordId);
+      if (!mounted) return;
+      setState(() {
+        _goals = [
+          for (final existing in _goals)
+            if (existing.recordId == goal.recordId) saved else existing,
+        ];
+        _goalsBusy = false;
+      });
+      showInfoSnack(context, S.goalMarkedRedeemed(saved.title));
+    } on AxoApiException catch (error) {
+      if (!mounted) return;
+      setState(() => _goalsBusy = false);
+      showErrorSnack(context, error);
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _goalsBusy = false);
+      showErrorSnack(context, S.redeemGoalFailed(error));
     }
   }
 
@@ -566,10 +779,7 @@ class _ChildScreenState extends State<ChildScreen> {
             ),
             if (_selected != _today) ...[
               const SizedBox(height: 12),
-              _DayBar(
-                day: _selected,
-                onToday: () => _selectDay(_today),
-              ),
+              _DayBar(day: _selected, onToday: () => _selectDay(_today)),
             ],
             if (_error != null) ...[
               const SizedBox(height: 16),
@@ -615,6 +825,27 @@ class _ChildScreenState extends State<ChildScreen> {
                   busy: _strikeBusy,
                   onAdd: _addStrike,
                   onClear: _clearStrikes,
+                ),
+              ],
+              if (!_goalsMissing) ...[
+                const SizedBox(height: 22),
+                GoalsCard(
+                  goals: _goals,
+                  points: _state?.points,
+                  busy: _goalsBusy,
+                  onAdd: _addGoal,
+                  onEdit: _editGoal,
+                  onRedeem: _markGoalRedeemed,
+                ),
+              ],
+              if (!_pointsMissing) ...[
+                const SizedBox(height: 22),
+                PointsCard(
+                  balance: _state?.points,
+                  commands: _pointCommands,
+                  busy: _pointsBusy,
+                  onAward: () => _adjustPoints(award: true),
+                  onRetract: () => _adjustPoints(award: false),
                 ),
               ],
               if (!_activityFailed) ...[

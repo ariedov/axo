@@ -12,6 +12,7 @@ import 'package:app/data/models.dart';
 import 'package:app/data/parent_auth.dart';
 import 'package:app/data/parent_event.dart';
 import 'package:app/data/parent_events_repository.dart';
+import 'package:app/data/point_commands_repository.dart';
 import 'package:app/data/points_repository.dart';
 import 'package:app/data/reminders.dart';
 import 'package:app/data/task_repository.dart';
@@ -30,8 +31,10 @@ HabitStore buildStore({
   List<HabitTask> tasks = const [],
   Map<String, TaskSnapshot> days = const {},
   int points = 0,
+  List<RewardGoal> goals = const [],
   DateTime Function()? now,
   ParentEventsRepository? parentEventsRepo,
+  PointCommandsRepository? pointCommandsRepo,
   ReminderScheduler? reminders,
   Future<void> Function()? reloadStorage,
 }) {
@@ -44,7 +47,8 @@ HabitStore buildStore({
     ),
     parentAuth: InMemoryParentAuth('4826'),
     gamePlays: InMemoryGamePlaysRepository(),
-    goalRepo: InMemoryGoalRepository(),
+    goalRepo: InMemoryGoalRepository([...goals]),
+    pointCommandsRepo: pointCommandsRepo,
     historyRepo: InMemoryDayHistoryRepository(const DayHistory()),
     syncRepo: syncRepo,
     apiFactory: apiFactory,
@@ -82,6 +86,7 @@ class FakeBackend {
   final uploads = <Map<String, dynamic>>[];
   final changeSince = <String?>[];
   final strikeAcks = <List<String>>[];
+  final pointAcks = <List<String>>[];
   final pushRegistrations = <Map<String, dynamic>>[];
   final eventAcks = <List<String>>[];
 
@@ -173,6 +178,20 @@ class FakeBackend {
           for (final id in body['ids'] as List? ?? const []) id as String,
         ];
         strikeAcks.add(ids);
+        return http.Response(
+          jsonEncode({'applied': ids.length}),
+          200,
+          headers: _json,
+        );
+      case '/api/axo/points/applied':
+        if (request.headers['Authorization'] != 'Bearer axo_test') {
+          return http.Response('{"message":"denied"}', 401, headers: _json);
+        }
+        final body = jsonDecode(request.body) as Map<String, dynamic>;
+        final ids = [
+          for (final id in body['ids'] as List? ?? const []) id as String,
+        ];
+        pointAcks.add(ids);
         return http.Response(
           jsonEncode({'applied': ids.length}),
           200,
@@ -924,6 +943,256 @@ void main() {
       expect(store.lastAppliedStrikes, 3);
     });
   });
+  group('parent points and goals', () {
+    HabitStore buildLinked(
+      FakeBackend backend, {
+      int points = 0,
+      List<RewardGoal> goals = const [],
+      PointCommandsRepository? pointCommandsRepo,
+    }) {
+      return buildStore(
+        syncRepo: InMemoryAxoSyncRepository(
+          AxoSyncSnapshot(server: 'https://axo.example.com', deviceId: 'dev1'),
+          'axo_test',
+        ),
+        apiFactory: backend.api,
+        points: points,
+        goals: goals,
+        pointCommandsRepo: pointCommandsRepo,
+      );
+    }
+
+    Map<String, dynamic> changesWith({
+      List<Map<String, dynamic>> pointCommands = const [],
+      List<Map<String, dynamic>> goals = const [],
+    }) => {
+      'serverTime': '2026-12-12T08:30:00Z',
+      'tasks': <Object>[],
+      'taskStatuses': <Object>[],
+      'pointCommands': pointCommands,
+      'goals': goals,
+    };
+
+    test('applies a parent award and retraction and acks them', () async {
+      final backend = FakeBackend(
+        changes: changesWith(
+          pointCommands: [
+            {'id': 'p1', 'delta': 5, 'title': 'Helped with dishes'},
+            {'id': 'p2', 'delta': -2, 'title': 'Extra game round'},
+          ],
+        ),
+      );
+      final store = buildLinked(backend, points: 10);
+      await store.load();
+
+      final ok = await store.syncNow();
+
+      expect(ok, isTrue);
+      expect(store.totalPoints, 13);
+      expect(store.lastAppliedPoints, 2);
+      expect(backend.pointAcks.single, ['p1', 'p2']);
+      final data = backend.uploads.last['data'] as Map<String, dynamic>;
+      expect(data['points'], 13);
+    });
+
+    test('clamps a parent retraction at zero', () async {
+      final backend = FakeBackend(
+        changes: changesWith(
+          pointCommands: [
+            {'id': 'p1', 'delta': -5, 'title': 'Too many treats'},
+          ],
+        ),
+      );
+      final store = buildLinked(backend, points: 2);
+      await store.load();
+
+      await store.syncNow();
+
+      expect(store.totalPoints, 0);
+      expect(store.lastAppliedPoints, 1);
+    });
+
+    test('does not apply a point command twice when the ack is lost', () async {
+      final backend = FakeBackend(
+        changes: changesWith(
+          pointCommands: [
+            {'id': 'p1', 'delta': 5, 'title': 'Bonus'},
+          ],
+        ),
+      );
+      final store = buildLinked(backend, points: 10);
+      await store.load();
+
+      await store.syncNow();
+      await store.syncNow();
+
+      expect(store.totalPoints, 15);
+      expect(store.lastAppliedPoints, 0);
+      expect(backend.pointAcks, [
+        ['p1'],
+        ['p1'],
+      ]);
+    });
+
+    test('remembers applied point commands across a reload', () async {
+      final repo = InMemoryPointCommandsRepository();
+      final backend = FakeBackend(
+        changes: changesWith(
+          pointCommands: [
+            {'id': 'p1', 'delta': 5, 'title': 'Bonus'},
+          ],
+        ),
+      );
+      final first = buildLinked(backend, points: 10, pointCommandsRepo: repo);
+      await first.load();
+      await first.syncNow();
+
+      final second = buildLinked(backend, points: 10, pointCommandsRepo: repo);
+      await second.load();
+      await second.syncNow();
+
+      expect(first.totalPoints, 15);
+      expect(second.totalPoints, 10, reason: 'the ledger pins the result');
+      expect(backend.pointAcks, [
+        ['p1'],
+        ['p1'],
+      ]);
+    });
+
+    test('applies parent-created, edited and archived goals', () async {
+      final backend = FakeBackend(
+        changes: changesWith(
+          goals: [
+            {
+              'goalId': 'ice',
+              'title': 'Ice cream',
+              'cost': 60,
+              'icon': 'gift',
+              'archived': false,
+            },
+            {
+              'goalId': 'park',
+              'title': 'Park',
+              'cost': 100,
+              'icon': 'walk',
+              'archived': false,
+            },
+            {
+              'goalId': 'old',
+              'title': 'Old goal',
+              'cost': 10,
+              'icon': 'star',
+              'archived': true,
+            },
+          ],
+        ),
+      );
+      final store = buildLinked(
+        backend,
+        goals: const [
+          RewardGoal(
+            id: 'ice',
+            title: 'Ice',
+            cost: 50,
+            icon: 'gift',
+            completedOn: '2026-12-01T10:00:00.000',
+          ),
+          RewardGoal(id: 'old', title: 'Old goal', cost: 10, icon: 'star'),
+        ],
+      );
+      await store.load();
+
+      final ok = await store.syncNow();
+
+      expect(ok, isTrue);
+      expect(store.lastAppliedGoals, 3);
+      expect(store.goals.map((goal) => goal.id), ['ice', 'park']);
+      final ice = store.goals.firstWhere((goal) => goal.id == 'ice');
+      expect(ice.title, 'Ice cream');
+      expect(ice.cost, 60);
+      expect(ice.completedOn, '2026-12-01T10:00:00.000');
+      final uploaded = backend.uploads.last['data']['goals'] as List;
+      expect(uploaded.map((goal) => (goal as Map)['title']), [
+        'Ice cream',
+        'Park',
+      ]);
+      expect((uploaded.first as Map)['completedOn'], '2026-12-01');
+    });
+
+    test(
+      'applies a goal marked redeemed by a parent without spending points',
+      () async {
+        final backend = FakeBackend(
+          changes: changesWith(
+            goals: [
+              {
+                'goalId': 'ice',
+                'title': 'Ice cream',
+                'cost': 50,
+                'icon': 'gift',
+                'archived': false,
+                'completedOn': '2026-12-12',
+              },
+            ],
+          ),
+        );
+        final store = buildLinked(
+          backend,
+          points: 60,
+          goals: const [
+            RewardGoal(id: 'ice', title: 'Ice cream', cost: 50, icon: 'gift'),
+          ],
+        );
+        await store.load();
+
+        final ok = await store.syncNow();
+
+        expect(ok, isTrue);
+        expect(store.lastAppliedGoals, 1);
+        final ice = store.goals.single;
+        expect(ice.isCompleted, isTrue);
+        expect(ice.completedOn, '2026-12-12');
+        expect(store.totalPoints, 60);
+        expect(store.activeGoals, isEmpty);
+        final uploaded = backend.uploads.last['data']['goals'] as List;
+        expect((uploaded.single as Map)['completedOn'], '2026-12-12');
+      },
+    );
+
+    test("keeps the child's completion date when a parent redeems an already completed goal", () async {
+      final backend = FakeBackend(
+        changes: changesWith(
+          goals: [
+            {
+              'goalId': 'ice',
+              'title': 'Ice cream',
+              'cost': 50,
+              'icon': 'gift',
+              'archived': false,
+              'completedOn': '2026-12-12',
+            },
+          ],
+        ),
+      );
+      final store = buildLinked(
+        backend,
+        goals: const [
+          RewardGoal(
+            id: 'ice',
+            title: 'Ice cream',
+            cost: 50,
+            icon: 'gift',
+            completedOn: '2026-12-01',
+          ),
+        ],
+      );
+      await store.load();
+
+      await store.syncNow();
+
+      expect(store.goals.single.completedOn, '2026-12-01');
+    });
+  });
   group('parent events', () {
     HabitStore buildLinked(
       FakeBackend backend, {
@@ -1304,6 +1573,52 @@ void main() {
 
       expect(ok, isFalse);
       expect(backend.pushRegistrations, isEmpty);
+    });
+
+    test('parses and renders point and goal events', () {
+      final added = ParentEvent.fromPushData({
+        'app': 'axo',
+        'event': 'evt-point',
+        'kind': ParentEvent.kindPointsAdded,
+        'title': 'Helped with dishes',
+        'points': '5',
+        'by': 'Тато',
+      });
+      expect(added.taskTitle, 'Helped with dishes');
+      expect(added.points, 5);
+      expect(added.title, isNotEmpty);
+      expect(added.body, contains('Helped with dishes'));
+      expect(added.body, contains('+5'));
+
+      final removed = ParentEvent.fromJson({
+        'id': 'evt-remove',
+        'kind': ParentEvent.kindPointsRemoved,
+        'data': {'title': 'Extra game round', 'points': -3},
+      });
+      expect(removed.points, -3);
+      expect(removed.body, contains('Extra game round'));
+      expect(removed.body, contains('-3'));
+
+      final goal = ParentEvent.fromPushData({
+        'app': 'axo',
+        'event': 'evt-goal',
+        'kind': ParentEvent.kindGoalAdded,
+        'title': 'Ice cream',
+        'cost': '50',
+      });
+      expect(goal.cost, 50);
+      expect(goal.body, contains('Ice cream'));
+      expect(goal.body, contains('50'));
+
+      final redeemed = ParentEvent.fromPushData({
+        'app': 'axo',
+        'event': 'evt-redeemed',
+        'kind': ParentEvent.kindGoalRedeemed,
+        'title': 'Ice cream',
+        'completedOn': '2026-12-12',
+      });
+      expect(redeemed.title, isNotEmpty);
+      expect(redeemed.body, contains('Ice cream'));
     });
 
     test('parses an FCM data payload, whose values are all strings', () {

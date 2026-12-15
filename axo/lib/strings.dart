@@ -636,8 +636,8 @@ class S {
   static String get linkScanDone => _t('Готово', 'Done');
   static String get privacy => _t('Приватність', 'Privacy');
   static String get privacyBody => _t(
-    'Аксо працює на цьому телефоні: завдання, бали, цілі, батьківський пароль і нагадування зберігаються локально. Реклами немає, рекламний ідентифікатор не використовується, ми нічого не збираємо. Якщо ви підключите телефон до батьківського додатка, копія даних надсилатиметься лише на ваш власний сервер, і лише доки телефон підключений. Батьки також можуть надсилати на телефон повідомлення про нові завдання, перевірки та штрафи через родинний Firebase проєкт; вони надсилаються лише доки телефон підключений і містять лише тип події та назву завдання. Пароль до файлу не потрапляє. Камера потрібна лише для сканування QR-коду під час підключення до батьківського додатка.',
-    'Axo works on this phone: tasks, points, goals, the parent password, and reminders are stored locally. There are no ads, no advertising identifier, and we collect nothing. If you link this phone to the parent app, a copy of the data goes only to your own server, and only while it stays linked. Parents can also send notifications about new tasks, checks, and strikes to the phone through the family\'s Firebase project; they are sent only while the phone stays linked and carry only the event type and the task name. The parent password is never included. The camera is used only to scan the QR code when linking to the parent app.',
+    'Аксо працює на цьому телефоні: завдання, бали, цілі, батьківський пароль і нагадування зберігаються локально. Реклами немає, рекламний ідентифікатор не використовується, ми нічого не збираємо. Якщо ви підключите телефон до батьківського додатка, копія даних надсилатиметься лише на ваш власний сервер, і лише доки телефон підключений. Батьки також можуть надсилати на телефон повідомлення про нові завдання, перевірки, бали, цілі та штрафи через родинний Firebase проєкт; вони надсилаються лише доки телефон підключений і містять лише тип події, назву завдання чи цілі або причину зміни балів. Пароль до файлу не потрапляє. Камера потрібна лише для сканування QR-коду під час підключення до батьківського додатка.',
+    'Axo works on this phone: tasks, points, goals, the parent password, and reminders are stored locally. There are no ads, no advertising identifier, and we collect nothing. If you link this phone to the parent app, a copy of the data goes only to your own server, and only while it stays linked. Parents can also send notifications about new tasks, checks, points, goals, and strikes to the phone through the family\'s Firebase project; they are sent only while the phone stays linked and carry only the event type, a task or goal name, or the reason for a point change. The parent password is never included. The camera is used only to scan the QR code when linking to the parent app.',
   );
   static String get resetToday => _t('Скинути сьогодні', 'Reset today');
   static String get resetTodayTitle =>
@@ -703,6 +703,13 @@ class S {
     'Поки немає цілей — додайте щось смачненьке.',
     'No goals yet — add something fun.',
   );
+  static String get allGoals => _t('Усі цілі', 'All goals');
+  static String get allGoalsHint => _t(
+    'Цілі, на які дитина збирає бали, і вже отримані.',
+    'Goals your child is saving up for and has already redeemed.',
+  );
+  static String get showAllGoals => _t('Показати всі цілі', 'Show all goals');
+  static String get activeGoals => _t('Активні цілі', 'Active goals');
   static String get completedGoals => _t('Видані цілі', 'Redeemed goals');
   static String get completedGoalsHint => _t(
     'Цілі, які вже видали дитині.',
@@ -1067,6 +1074,58 @@ class S {
       _t('Батьки пробачили штраф.', 'A parent forgave the strike.');
   static String parentStrikeClearedBy(String by) =>
       _t('$by пробачили штраф.', '$by forgave the strike.');
+  static String get parentPointsAddedTitle => _t('Бали додано', 'Points added');
+  static String get parentPointsRemovedTitle =>
+      _t('Бали знято', 'Points removed');
+  static String parentPointsAddedBody(String reason, int points) {
+    final amount = '+${pointsWord(points)}';
+    if (reason.isEmpty) {
+      return _t('Батьки нарахували $amount', 'A parent added $amount');
+    }
+    return _t('«$reason» — $amount', '“$reason” — $amount');
+  }
+
+  static String parentPointsRemovedBody(String reason, int points) {
+    final amount = '-${pointsWord(points)}';
+    if (reason.isEmpty) {
+      return _t('Батьки зняли $amount', 'A parent removed $amount');
+    }
+    return _t('«$reason» — $amount', '“$reason” — $amount');
+  }
+
+  static String get parentGoalAddedTitle => _t('Нова ціль', 'New goal');
+  static String parentGoalAddedBody(String title, int cost) {
+    if (title.isEmpty) {
+      return _t('Батьки додали ціль.', 'A parent added a goal.');
+    }
+    if (cost > 0) {
+      return _t(
+        '«$title» — ${pointsWord(cost)}',
+        '“$title” — ${pointsWord(cost)}',
+      );
+    }
+    return title;
+  }
+
+  static String get parentGoalUpdatedTitle =>
+      _t('Ціль змінено', 'Goal updated');
+  static String get parentGoalUpdatedBody =>
+      _t('Батьки змінили ціль.', 'A parent changed a goal.');
+  static String get parentGoalArchivedTitle =>
+      _t('Ціль прибрано', 'Goal removed');
+  static String get parentGoalArchivedBody =>
+      _t('Батьки прибрали ціль.', 'A parent removed a goal.');
+  static String get parentGoalRedeemedTitle =>
+      _t('Ціль отримано', 'Goal redeemed');
+  static String parentGoalRedeemedBody(String title) {
+    if (title.isEmpty) {
+      return _t(
+        'Батьки позначили ціль отриманою.',
+        'A parent marked a goal as redeemed.',
+      );
+    }
+    return _t('«$title» — отримано', '“$title” — redeemed');
+  }
 
   static String clockTime(int hour, int minute) {
     final h = hour.toString().padLeft(2, '0');

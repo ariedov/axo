@@ -15,6 +15,15 @@ type strikeAckRequest struct {
 // they are not handed out again. Ids of another device are ignored rather than
 // reported, so a token cannot probe other families' commands.
 func (s *Server) handleStrikeCommandsApplied(e *core.RequestEvent) error {
+	return s.markCommandsApplied(e, "strike_commands", "strike")
+}
+
+// handlePointCommandsApplied acks a parent's point adjustment the same way.
+func (s *Server) handlePointCommandsApplied(e *core.RequestEvent) error {
+	return s.markCommandsApplied(e, "point_commands", "point change")
+}
+
+func (s *Server) markCommandsApplied(e *core.RequestEvent, collection, label string) error {
 	device, err := s.deviceFromRequest(e)
 	if err != nil {
 		return err
@@ -31,7 +40,7 @@ func (s *Server) handleStrikeCommandsApplied(e *core.RequestEvent) error {
 		if id == "" {
 			continue
 		}
-		record, err := s.app.FindRecordById("strike_commands", id)
+		record, err := s.app.FindRecordById(collection, id)
 		if err != nil || record.GetString("device") != device.Id {
 			continue
 		}
@@ -40,7 +49,7 @@ func (s *Server) handleStrikeCommandsApplied(e *core.RequestEvent) error {
 		}
 		record.Set("appliedAt", now)
 		if err := s.app.Save(record); err != nil {
-			return e.InternalServerError("could not mark the strike applied", map[string]any{"reason": err.Error()})
+			return e.InternalServerError("could not mark the "+label+" applied", map[string]any{"reason": err.Error()})
 		}
 		applied++
 	}

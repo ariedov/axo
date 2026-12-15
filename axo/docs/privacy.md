@@ -1,6 +1,6 @@
 # Політика конфіденційності
 
-Додаток Аксо · оновлено 12 грудня 2026
+Додаток Аксо · оновлено 14 грудня 2026
 
 Аксо — сімейний трекер звичок для дітей і батьків. Ця політика пояснює, як додаток працює з даними.
 
@@ -15,6 +15,10 @@
 ## Камера
 
 Камера відкривається лише на екрані сканування QR-коду, щоб підключити телефон до батьківського додатка. Кадри не зберігаються і нікуди не надсилаються: зчитується тільки код і адреса сервера, закодовані в QR-коді.
+
+## Повідомлення від батьків
+
+Поки телефон підключений, батьки можуть надсилати через родинний проєкт Firebase Cloud Messaging короткі повідомлення про нові завдання, перевірки, бали, цілі та штрафи. Вони передаються лише доки телефон підключений і містять лише тип події, назву завдання чи цілі або причину зміни балів — ніколи пароль чи збережену історію.
 
 ## Чого немає
 
@@ -43,7 +47,7 @@
 
 # Privacy Policy
 
-Axo app · last updated 12 December 2026
+Axo app · last updated 14 December 2026
 
 Axo is a family habit tracker for children and parents. This policy describes how the app handles data.
 
@@ -55,7 +59,7 @@ Axo works on your device. Tasks, points, goals, day history, game progress, the 
 
 Parents can link the child's phone to their own Axo parent app. A copy of the same data (never the parent password) is then sent to a server the parents run themselves, so they can see tasks and approve them from their phone. Data is sent only while the phone stays linked; unlinking stops the sync. We have no access to that server.
 
-While the phone is linked, parents can also send it push notifications about new tasks, approvals, and strikes. Those travel as a short notification message through the family's own Firebase Cloud Messaging project (the same one the parent app uses), only while the phone stays linked, and carry only the event type and the task name, never the password or stored history.
+While the phone is linked, parents can also send it push notifications about new tasks, approvals, points, goals, and strikes. Those travel as a short notification message through the family's own Firebase Cloud Messaging project (the same one the parent app uses), only while the phone stays linked, and carry only the event type and a task or goal name or the reason for a point change, never the password or stored history.
 
 ## Camera
 

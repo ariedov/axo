@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
+import 'models.dart';
 import 'parent_event.dart';
 
 /// Why a call to the parent's Axo backend failed. The UI turns these into
@@ -129,6 +130,66 @@ class AxoRemoteStatus {
   }
 }
 
+/// A goal a parent created, edited, archived or marked redeemed in the parent
+/// app.
+class AxoRemoteGoal {
+  const AxoRemoteGoal({
+    required this.goalId,
+    required this.title,
+    required this.cost,
+    required this.icon,
+    required this.archived,
+    this.completedOn,
+  });
+
+  final String goalId;
+  final String title;
+  final int cost;
+  final String icon;
+  final bool archived;
+
+  /// `YYYY-MM-DD` when a parent marked the goal as redeemed.
+  final String? completedOn;
+
+  factory AxoRemoteGoal.fromJson(Map<String, dynamic> json) {
+    return AxoRemoteGoal(
+      goalId: json['goalId'] as String? ?? '',
+      title: json['title'] as String? ?? '',
+      cost: (json['cost'] as num?)?.toInt() ?? 0,
+      icon: json['icon'] as String? ?? 'star',
+      archived: json['archived'] == true,
+      completedOn: goalDay(json['completedOn'] as String?),
+    );
+  }
+}
+
+/// A point change a parent queued for the child's phone, pending until this
+/// device applies it through `adjustPoints` and acks it.
+class AxoPointCommand {
+  const AxoPointCommand({
+    required this.id,
+    required this.delta,
+    this.title = '',
+    this.by = '',
+  });
+
+  final String id;
+  final int delta;
+  final String title;
+  final String by;
+
+  bool get isAward => delta > 0;
+
+  factory AxoPointCommand.fromJson(Map<String, dynamic> json) {
+    return AxoPointCommand(
+      id: json['id'] as String? ?? '',
+      delta: (json['delta'] as num?)?.toInt() ?? 0,
+      title: json['title'] as String? ?? '',
+      by: json['by'] as String? ?? '',
+    );
+  }
+}
+
 /// A strike a parent gave (or forgave) in the parent app, waiting to be
 /// applied here. The phone applies it through its own strike code, so the
 /// penalty and Axo's reaction stay the same as a strike given on the device.
@@ -162,14 +223,18 @@ class AxoChanges {
     required this.serverTime,
     this.tasks = const [],
     this.statuses = const [],
+    this.goals = const [],
     this.strikeCommands = const [],
+    this.pointCommands = const [],
     this.events = const [],
   });
 
   final DateTime serverTime;
   final List<AxoRemoteTask> tasks;
   final List<AxoRemoteStatus> statuses;
+  final List<AxoRemoteGoal> goals;
   final List<AxoStrikeCommand> strikeCommands;
+  final List<AxoPointCommand> pointCommands;
 
   /// Parent actions (new task, verification, strike) still waiting to be
   /// acknowledged. Pushed alongside a message or only here — the phone shows
@@ -266,7 +331,9 @@ class AxoApi {
     final json = await _get('/api/axo/changes$query', token: token);
     final tasks = json['tasks'];
     final statuses = json['taskStatuses'];
+    final goals = json['goals'];
     final strikes = json['strikes'];
+    final pointCommands = json['pointCommands'];
     final events = json['events'];
     return AxoChanges(
       serverTime: _tryDate(json['serverTime']) ?? DateTime.now().toUtc(),
@@ -280,10 +347,20 @@ class AxoApi {
           for (final row in statuses)
             if (row is Map<String, dynamic>) AxoRemoteStatus.fromJson(row),
       ],
+      goals: [
+        if (goals is List)
+          for (final row in goals)
+            if (row is Map<String, dynamic>) AxoRemoteGoal.fromJson(row),
+      ],
       strikeCommands: [
         if (strikes is List)
           for (final row in strikes)
             if (row is Map<String, dynamic>) AxoStrikeCommand.fromJson(row),
+      ],
+      pointCommands: [
+        if (pointCommands is List)
+          for (final row in pointCommands)
+            if (row is Map<String, dynamic>) AxoPointCommand.fromJson(row),
       ],
       events: [
         if (events is List)
@@ -301,6 +378,19 @@ class AxoApi {
   }) async {
     if (ids.isEmpty) return 0;
     final json = await _post('/api/axo/strikes/applied', {
+      'ids': ids,
+    }, token: token);
+    return (json['applied'] as num?)?.toInt() ?? 0;
+  }
+
+  /// Tells the server the given point commands are applied, so they are not
+  /// handed out again. Returns how many it marked.
+  Future<int> ackPoints({
+    required String token,
+    required List<String> ids,
+  }) async {
+    if (ids.isEmpty) return 0;
+    final json = await _post('/api/axo/points/applied', {
       'ids': ids,
     }, token: token);
     return (json['applied'] as num?)?.toInt() ?? 0;

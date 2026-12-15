@@ -283,6 +283,121 @@ class S {
   static String get focusRunning => _t('іде зараз', 'running now');
   static String get activity => _t('Активність', 'Activity');
 
+  // Goals.
+  static String get goals => _t('Цілі', 'Goals');
+  static String get goalsHint => _t(
+    'Створюйте цілі, до яких дитина збирає бали.',
+    'Create goals for your child to save points for.',
+  );
+  static String get addGoal => _t('Додати ціль', 'Add a goal');
+  static String get editGoal => _t('Редагувати ціль', 'Edit goal');
+  static String get newGoal => _t('Нова ціль', 'New goal');
+  static String get goalTitle => _t('Назва', 'Title');
+  static String get goalTitleRequired =>
+      _t('Дайте цілі назву.', 'Give the goal a name.');
+  static String get goalCost => _t('Вартість у балах', 'Cost in points');
+  static String get goalCostRange =>
+      _t('Від 1 до 10000 балів.', 'Between 1 and 10000 points.');
+  static String goalCostLine(int cost) => pointsLong(cost);
+  static String goalProgress(int points, int cost) => '$points / $cost';
+  static String get goalRedeemed => _t('Отримано', 'Redeemed');
+  static String get markGoalRedeemed =>
+      _t('Позначити отриманою', 'Mark as redeemed');
+  static String get redeemGoalQuestion =>
+      _t('Позначити ціль отриманою?', 'Mark this goal as redeemed?');
+  static String redeemGoalBody(String title) => _t(
+    '«$title» позначиться як отримана на телефоні дитини після синхронізації. Бали дитини не зміняться — скористайтеся карткою балів, якщо потрібно їх зняти.',
+    '“$title” will be marked as redeemed on your child’s phone at the next sync. Your child’s points stay the same — use the points card if you need to take points away.',
+  );
+  static String goalMarkedRedeemed(String title) => _t(
+    'Ціль «$title» позначено отриманою.',
+    'Goal “$title” marked as redeemed.',
+  );
+  static String redeemGoalFailed(Object error) => _t(
+    'Не вдалося позначити ціль отриманою: $error',
+    'Could not mark the goal as redeemed: $error',
+  );
+  static String get noGoalsYet => _t(
+    'Ще немає цілей — додайте першу.',
+    'No goals yet — add the first one.',
+  );
+  static String get noActiveGoals => _t(
+    'Немає активних цілей — додайте нову.',
+    'No active goals — add a new one.',
+  );
+  static String get showAllGoals => _t('Показати всі цілі', 'Show all goals');
+  static String get showActiveGoals =>
+      _t('Показати активні цілі', 'Show active goals');
+  static String get deleteGoalTitle =>
+      _t('Прибрати ціль?', 'Remove this goal?');
+  static String deleteGoalBody(String title) => _t(
+    '«$title» зникне зі списку дитини, але залишиться в історії.',
+    '“$title” disappears from your child’s list but stays in history.',
+  );
+  static String get deleteGoal => _t('Прибрати', 'Remove');
+  static String goalSaved(String title) => _t(
+    'Ціль «$title» збережено — чекає на телефоні дитини.',
+    'Goal “$title” saved — waiting for your child’s phone.',
+  );
+  static String goalArchived(String title) =>
+      _t('Ціль «$title» прибрано.', 'Goal “$title” removed.');
+  static String saveGoalFailed(Object error) =>
+      _t('Не вдалося зберегти ціль: $error', 'Could not save the goal: $error');
+
+  // Points awarded or retracted from the parent app.
+  static String get points => _t('Бали', 'Points');
+  static String get pointsHint => _t(
+    'Нарахуйте бали або зніміть їх за щось конкретне.',
+    'Award points or take them away for something specific.',
+  );
+  static String get awardPoints => _t('Нарахувати бали', 'Award points');
+  static String get retractPoints => _t('Зняти бали', 'Take points away');
+  static String get pointsAwardTitle => _t('Нарахувати бали', 'Award points');
+  static String get pointsRetractTitle => _t('Зняти бали', 'Take points away');
+  static String get pointsAmountLabel => _t('Скільки балів', 'How many points');
+  static String get pointsReasonLabel => _t('За що', 'What for');
+  static String get pointsReasonHint =>
+      _t('Наприклад: прибрав кімнату', 'For example: tidied the room');
+  static String get pointsAmountInvalid => _t(
+    'Вкажіть ціле число від 1 до 1000.',
+    'Enter a whole number from 1 to 1000.',
+  );
+  static String get pointsReasonRequired =>
+      _t('Напишіть, за що бали.', 'Say what the points are for.');
+  static String get pointsAwardQueued => _t(
+    'Бали нараховано — чекає на телефоні дитини.',
+    'Points awarded — waiting for your child’s phone.',
+  );
+  static String get pointsRetractQueued => _t(
+    'Бали знято — чекає на телефоні дитини.',
+    'Points taken away — waiting for your child’s phone.',
+  );
+  static String get pointsPending => _t('чекає', 'pending');
+  static String get pointsApplied => _t('застосовано', 'applied');
+  static String get recentPointChanges =>
+      _t('Останні зміни балів', 'Recent point changes');
+  static String pointCommandLine(
+    int delta,
+    String title,
+    DateTime? at,
+    bool pending, {
+    String? by,
+  }) {
+    final amount = '${delta > 0 ? '+' : '-'}${pointsLong(delta.abs())}';
+    final parts = <String>[amount];
+    if (title.trim().isNotEmpty) parts.add(title.trim());
+    if (at != null) parts.add(uploadLabel(at));
+    final who = by?.trim() ?? '';
+    if (who.isNotEmpty) parts.add(who);
+    parts.add(pending ? pointsPending : pointsApplied);
+    return parts.join(' · ');
+  }
+
+  static String pointsFailed(Object error) => _t(
+    'Не вдалося змінити бали: $error',
+    'Could not change the points: $error',
+  );
+
   // Strikes.
   static String get strikes => _t('Страйки', 'Strikes');
 
