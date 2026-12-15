@@ -1,6 +1,6 @@
 import 'package:app/data/axo_sync_repository.dart';
 import 'package:app/main.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'axo_sync_test.dart' as helpers;

@@ -65,7 +65,7 @@ import 'package:app/widgets/game_setup_body.dart';
 import 'package:app/widgets/task_icons.dart';
 import 'package:app/widgets/timer_clock.dart';
 import 'package:app/widgets/timer_run_overlay.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 HabitStore testStore({
