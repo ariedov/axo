@@ -249,13 +249,24 @@ func TestParentMarksGoalRedeemedReachesTheChild(t *testing.T) {
 	if rows := f.events(t, "a"); len(rows) != 1 {
 		t.Fatalf("unchanged goal save created an extra event: %d events", len(rows))
 	}
+	commands, err := f.app.FindRecordsByFilter("point_commands",
+		"device = {:d}", "created", 0, 0, dbx.Params{"d": device})
+	if err != nil || len(commands) != 1 {
+		t.Fatalf("want one goal point deduction, got %d (%v)", len(commands), err)
+	}
+	if commands[0].GetInt("delta") != -50 ||
+		commands[0].GetString("goalId") != "ice" ||
+		commands[0].GetString("title") != "Ice cream" ||
+		commands[0].GetString("by") != "parent a" {
+		t.Fatalf("unexpected goal point command: %v", commands[0].FieldsData())
+	}
 
-	f.run(t, "kid sees the redeemed goal", tests.ApiScenario{
+	f.run(t, "kid sees the redeemed goal and its point deduction", tests.ApiScenario{
 		Method:          http.MethodGet,
 		URL:             "/api/axo/changes?since=2020-01-01T00:00:00Z",
 		Headers:         f.kidAuth("a"),
 		ExpectedStatus:  200,
-		ExpectedContent: []string{`"goals":[`, `"goalId":"ice"`, `"completedOn":"2026-12-12"`},
+		ExpectedContent: []string{`"goals":[`, `"goalId":"ice"`, `"completedOn":"2026-12-12"`, `"pointCommands":[`, `"delta":-50`},
 	})
 
 	// An export made before the parent marked it redeemed still has the goal

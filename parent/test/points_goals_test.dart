@@ -462,6 +462,9 @@ void main() {
       await _tapKey(tester, 'goal-redeem-confirm');
 
       expect(api.redeemedGoalIds, ['rec1']);
+      final commands = await api.fetchPointCommands('dev1');
+      expect(commands.single.delta, -50);
+      expect(commands.single.title, 'Ice cream');
       expect(find.text(S.goalMarkedRedeemed('Ice cream')), findsOneWidget);
       expect(find.byKey(const Key('goal-ice')), findsNothing);
       expect(find.byKey(const Key('goal-redeem-ice')), findsNothing);

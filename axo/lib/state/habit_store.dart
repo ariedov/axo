@@ -1884,6 +1884,14 @@ class HabitStore extends ChangeNotifier {
       await refreshParentEventsFromStorage();
       lastAppliedTasks = await _applyRemoteTasks(changes.tasks);
       lastAppliedStatuses = await _applyRemoteStatuses(changes.statuses);
+      // Remember which goals the child had already redeemed before this
+      // pull. A parent redemption also queues a negative point command for
+      // the goal's cost; that command must not charge a goal the child
+      // already paid for locally.
+      final completedBeforeSync = {
+        for (final goal in goals)
+          if (goal.isCompleted) goal.id,
+      };
       lastAppliedGoals = await _applyRemoteGoals(changes.goals);
       lastAppliedStrikes = await _applyStrikeCommands(
         api,
@@ -1894,6 +1902,7 @@ class HabitStore extends ChangeNotifier {
         api,
         token,
         changes.pointCommands,
+        completedBeforeSync: completedBeforeSync,
       );
       lastAppliedEvents = await _applyParentEvents(api, token, changes.events);
       await _uploadIfChanged(api, token);
@@ -2012,8 +2021,9 @@ class HabitStore extends ChangeNotifier {
   Future<int> _applyPointCommands(
     AxoApi api,
     String token,
-    List<AxoPointCommand> commands,
-  ) async {
+    List<AxoPointCommand> commands, {
+    Set<String> completedBeforeSync = const {},
+  }) async {
     if (commands.isEmpty) return 0;
     final acked = <String>[];
     var applied = 0;
@@ -2023,7 +2033,10 @@ class HabitStore extends ChangeNotifier {
         acked.add(command.id);
         continue;
       }
-      if (command.delta != 0) {
+      final alreadyPaid =
+          command.goalId.isNotEmpty &&
+          completedBeforeSync.contains(command.goalId);
+      if (command.delta != 0 && !alreadyPaid) {
         await adjustPoints(command.delta);
       }
       appliedPointCommands = [...appliedPointCommands, command.id];

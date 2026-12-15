@@ -306,12 +306,12 @@ class S {
   static String get redeemGoalQuestion =>
       _t('Позначити ціль отриманою?', 'Mark this goal as redeemed?');
   static String redeemGoalBody(String title) => _t(
-    '«$title» позначиться як отримана на телефоні дитини після синхронізації. Бали дитини не зміняться — скористайтеся карткою балів, якщо потрібно їх зняти.',
-    '“$title” will be marked as redeemed on your child’s phone at the next sync. Your child’s points stay the same — use the points card if you need to take points away.',
+    '«$title» позначиться як отримана, а її вартість спишеться з балів дитини після синхронізації з телефоном дитини.',
+    '“$title” will be marked as redeemed and its cost will be deducted from your child’s points at the next sync.',
   );
   static String goalMarkedRedeemed(String title) => _t(
-    'Ціль «$title» позначено отриманою.',
-    'Goal “$title” marked as redeemed.',
+    'Ціль «$title» позначено отриманою — бали спишуться на телефоні дитини.',
+    'Goal “$title” marked as redeemed — points will be deducted on your child’s phone.',
   );
   static String redeemGoalFailed(Object error) => _t(
     'Не вдалося позначити ціль отриманою: $error',

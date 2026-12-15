@@ -584,7 +584,41 @@ func (s *Server) notifyGoalUpdated(e *core.RecordRequestEvent) error {
 		kind = EventGoalRedeemed
 	}
 	s.notifyGoal(e.Record, kind)
+	if kind == EventGoalRedeemed {
+		s.queueGoalRedemptionPoints(e, e.Record)
+	}
 	return nil
+}
+
+// queueGoalRedemptionPoints charges the child's points for a goal a parent
+// marked redeemed. Points stay phone-owned, so this writes a regular
+// point_commands row; the kid app applies the delta and acks it like any other
+// parent point change. goalId lets the phone skip the charge when the child
+// already redeemed and paid for that goal locally.
+func (s *Server) queueGoalRedemptionPoints(e *core.RecordRequestEvent, record *core.Record) {
+	device := record.GetString("device")
+	cost := record.GetInt("cost")
+	if device == "" || cost < 1 {
+		return
+	}
+	collection, err := s.app.FindCollectionByNameOrId("point_commands")
+	if err != nil {
+		log.Printf("could not queue goal redemption points: %v", err)
+		return
+	}
+	title := strings.TrimSpace(record.GetString("title"))
+	if title == "" {
+		title = "Goal redeemed"
+	}
+	command := core.NewRecord(collection)
+	command.Set("device", device)
+	command.Set("delta", -cost)
+	command.Set("title", title)
+	command.Set("goalId", record.GetString("goalId"))
+	command.Set("by", s.parentBy(e))
+	if err := s.app.Save(command); err != nil {
+		log.Printf("could not queue goal redemption points for %s: %v", record.Id, err)
+	}
 }
 
 func (s *Server) notifyGoal(record *core.Record, kind string) {

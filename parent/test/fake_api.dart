@@ -402,7 +402,30 @@ class FakeAxoApi implements AxoApi {
             if (goal.recordId == recordId) saved else goal,
         ],
     };
+    // The real backend queues a point deduction alongside the redemption.
+    final command = PointCommand(
+      id: 'goal-point-${redeemedGoalIds.length}',
+      delta: -existing.cost,
+      title: existing.title,
+      by: accountEmail,
+      createdAt: DateTime.now(),
+    );
+    _ownPointCommands[deviceOfRecord(recordId) ?? 'dev1'] = [
+      command,
+      ...(_ownPointCommands[deviceOfRecord(recordId) ?? 'dev1'] ??
+          pointCommands[deviceOfRecord(recordId) ?? 'dev1'] ??
+          const []),
+    ];
     return saved;
+  }
+
+  String? deviceOfRecord(String recordId) {
+    for (final entry in goals.entries) {
+      for (final goal in entry.value) {
+        if (goal.recordId == recordId) return entry.key;
+      }
+    }
+    return null;
   }
 
   @override

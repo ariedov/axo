@@ -171,12 +171,16 @@ class AxoPointCommand {
     required this.delta,
     this.title = '',
     this.by = '',
+    this.goalId = '',
   });
 
   final String id;
   final int delta;
   final String title;
   final String by;
+
+  /// Set when the command is the point cost of a parent-redeemed goal.
+  final String goalId;
 
   bool get isAward => delta > 0;
 
@@ -186,6 +190,7 @@ class AxoPointCommand {
       delta: (json['delta'] as num?)?.toInt() ?? 0,
       title: json['title'] as String? ?? '',
       by: json['by'] as String? ?? '',
+      goalId: json['goalId'] as String? ?? '',
     );
   }
 }

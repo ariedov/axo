@@ -1120,7 +1120,7 @@ void main() {
     });
 
     test(
-      'applies a goal marked redeemed by a parent without spending points',
+      'applies a goal marked redeemed by a parent and deducts its cost',
       () async {
         final backend = FakeBackend(
           changes: changesWith(
@@ -1133,6 +1133,9 @@ void main() {
                 'archived': false,
                 'completedOn': '2026-12-12',
               },
+            ],
+            pointCommands: [
+              {'id': 'g1', 'delta': -50, 'title': 'Ice cream', 'goalId': 'ice'},
             ],
           ),
         );
@@ -1152,10 +1155,59 @@ void main() {
         final ice = store.goals.single;
         expect(ice.isCompleted, isTrue);
         expect(ice.completedOn, '2026-12-12');
-        expect(store.totalPoints, 60);
+        expect(store.totalPoints, 10);
+        expect(store.lastAppliedPoints, 1);
+        expect(backend.pointAcks.single, ['g1']);
         expect(store.activeGoals, isEmpty);
         final uploaded = backend.uploads.last['data']['goals'] as List;
         expect((uploaded.single as Map)['completedOn'], '2026-12-12');
+        expect(backend.uploads.last['data']['points'], 10);
+      },
+    );
+
+    test(
+      'does not charge twice when the child already redeemed the goal',
+      () async {
+        final backend = FakeBackend(
+          changes: changesWith(
+            goals: [
+              {
+                'goalId': 'ice',
+                'title': 'Ice cream',
+                'cost': 50,
+                'icon': 'gift',
+                'archived': false,
+                'completedOn': '2026-12-12',
+              },
+            ],
+            pointCommands: [
+              {'id': 'g1', 'delta': -50, 'title': 'Ice cream', 'goalId': 'ice'},
+            ],
+          ),
+        );
+        final store = buildLinked(
+          backend,
+          points: 10,
+          goals: const [
+            RewardGoal(
+              id: 'ice',
+              title: 'Ice cream',
+              cost: 50,
+              icon: 'gift',
+              completedOn: '2026-12-01',
+            ),
+          ],
+        );
+        await store.load();
+
+        final ok = await store.syncNow();
+
+        expect(ok, isTrue);
+        expect(store.totalPoints, 10);
+        expect(store.goals.single.completedOn, '2026-12-01');
+        expect(store.lastAppliedPoints, 1);
+        expect(backend.pointAcks.single, ['g1']);
+        expect(backend.uploads.last['data']['points'], 10);
       },
     );
 

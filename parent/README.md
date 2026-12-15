@@ -66,8 +66,9 @@ Awarding or retracting points with a reason writes a `point_commands` row (the
 phone applies the delta and acks it), and creating/editing/archiving/marking a
 goal redeemed writes a `goals` row the phone pulls on its next sync; both also
 produce push events for the child's notification. Marking a goal redeemed dates
-it for today and leaves the child's points unchanged — use the points card to
-adjust points separately.
+it for today and queues a negative `point_commands` row for its cost, so the
+child's phone deducts the points on the next sync (skipping the charge if the
+child already redeemed and paid for that goal locally).
 
 ## Activity, good things and the focus timer
 

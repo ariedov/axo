@@ -360,9 +360,12 @@ A blank title or a cost below 1 is refused. Each write records `goal_added`,
 `goal_updated`, `goal_archived` or (for a newly set `completedOn`)
 `goal_redeemed` in `push_events`, and the kid app pulls the changed goal rows
 through `GET /api/axo/changes`. The kid app merges `completedOn` for an active
-goal while preserving a completion date it already has locally. Parent
-redemption does not change the child's points; points stay phone-owned and are
-adjusted through `point_commands`.
+goal while preserving a completion date it already has locally. Marking a goal
+redeemed also queues a `point_commands` row with `delta: -cost`, the goal title
+as `title`, and `goalId` set; the child's phone applies the deduction on its
+next sync (and skips it if that goal was already redeemed locally before the
+sync, so a stale parent click cannot charge twice). Points still remain
+phone-owned — the server never writes `device_state.points` directly.
 
 ### Linking flow
 
@@ -410,7 +413,7 @@ one).
 | `game_plays` | `device`, `gameId`, `at` |
 | `timer_sessions` | `device`, `sessionId`, `reason`, `targetMillis`, `elapsedMillis`, `startedAt`, `endedAt`, `runningSince`, `status` |
 | `strike_commands` | `device`, `action` (`add`/`clear`), `by`, `appliedAt` (empty while pending) |
-| `point_commands` | `device`, `delta` (signed, non-zero), `title` (why), `by`, `appliedAt` (empty while pending) |
+| `point_commands` | `device`, `delta` (signed, non-zero), `title` (why), `goalId` (set for goal redemption cost), `by`, `appliedAt` (empty while pending) |
 | `push_events` | `device`, `kind` (`task_added`/`task_updated`/`task_archived`/`task_verified`/`task_submitted`/`strike_added`/`strike_cleared`/`points_added`/`points_removed`/`goal_added`/`goal_updated`/`goal_archived`/`goal_redeemed`), `taskId`, `title`, `data` (structured payload), `ackedAt` (empty while pending) |
 | `push_subscriptions` | one per device: `device`, `token` (FCM), `platform` |
 | `badges` | `device`, `badgeId`, `earnedOn` |

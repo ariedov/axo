@@ -673,6 +673,8 @@ class _ChildScreenState extends State<ChildScreen> {
         ];
         _goalsBusy = false;
       });
+      await _loadPointCommands();
+      if (!mounted) return;
       showInfoSnack(context, S.goalMarkedRedeemed(saved.title));
     } on AxoApiException catch (error) {
       if (!mounted) return;
