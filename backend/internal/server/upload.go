@@ -209,6 +209,7 @@ func applySettings(state *core.Record, st *axo.Settings) {
 	setIfChanged(state, "streakBonusEnabled", st.StreakBonus)
 	setIfChanged(state, "streakBonusMaxPoints", st.StreakBonusMaxPoints)
 	setIfChanged(state, "dayHighlightEnabled", st.DayHighlight)
+	setIfChanged(state, "autoLockPreviousDaysEnabled", st.AutoLockPreviousDays)
 	setIfChanged(state, "eveningReminderEnabled", st.EveningReminder)
 	setIfChanged(state, "eveningReminderHour", st.EveningHour)
 	setIfChanged(state, "eveningReminderMinute", st.EveningMinute)

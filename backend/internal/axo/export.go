@@ -28,6 +28,7 @@ const (
 	DefaultStreakBonus           = true
 	DefaultStreakBonusMaxPoints  = 20
 	DefaultDayHighlight          = true
+	DefaultAutoLockPreviousDays  = true
 	DefaultEveningReminder       = true
 	DefaultEveningReminderHour   = 21
 	DefaultEveningReminderMin    = 0
@@ -68,6 +69,7 @@ type Data struct {
 	StreakBonus        *bool                  `json:"streakBonusEnabled"`
 	StreakBonusMax     *int                   `json:"streakBonusMaxPoints"`
 	DayHighlight       *bool                  `json:"dayHighlightEnabled"`
+	AutoLockPrevDays   *bool                  `json:"autoLockPreviousDaysEnabled"`
 	EveningReminder    *bool                  `json:"eveningReminderEnabled"`
 	EveningHour        *int                   `json:"eveningReminderHour"`
 	EveningMinute      *int                   `json:"eveningReminderMinute"`
@@ -289,6 +291,7 @@ type Settings struct {
 	StreakBonus           bool
 	StreakBonusMaxPoints  int
 	DayHighlight          bool
+	AutoLockPreviousDays  bool
 	EveningReminder       bool
 	EveningHour           int
 	EveningMinute         int
@@ -363,6 +366,7 @@ func Normalize(e *Export) *Snapshot {
 	settings.StreakBonus = bor(d.StreakBonus, DefaultStreakBonus)
 	settings.StreakBonusMaxPoints = ior(d.StreakBonusMax, DefaultStreakBonusMaxPoints)
 	settings.DayHighlight = bor(d.DayHighlight, DefaultDayHighlight)
+	settings.AutoLockPreviousDays = bor(d.AutoLockPrevDays, DefaultAutoLockPreviousDays)
 	settings.EveningReminder = bor(d.EveningReminder, DefaultEveningReminder)
 	settings.EveningHour = ior(d.EveningHour, DefaultEveningReminderHour)
 	settings.EveningMinute = ior(d.EveningMinute, DefaultEveningReminderMin)

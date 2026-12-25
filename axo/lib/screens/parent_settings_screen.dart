@@ -15,6 +15,7 @@ import '../widgets/parent_link_section.dart';
 import '../widgets/parent_tasks_sheet.dart';
 import '../widgets/password_settings_sheet.dart';
 import '../widgets/penalty_settings_section.dart';
+import '../widgets/previous_day_lock_settings_section.dart';
 import '../widgets/reminder_settings_section.dart';
 import '../widgets/settings_sheet.dart';
 import '../widgets/settings_tile.dart';
@@ -101,6 +102,14 @@ class ParentSettingsScreen extends StatelessWidget {
                 title: S.goals,
                 subtitle: S.goalsHint,
                 onTap: () => showGoalsSettingsSheet(context),
+              ),
+              SettingsTile(
+                key: const Key('previous-day-lock-settings'),
+                title: S.autoLockPreviousDays,
+                subtitle: store.autoLockPreviousDaysEnabled
+                    ? S.autoLockPreviousDaysSubtitle
+                    : S.off,
+                onTap: () => showPreviousDayLockSettingsSheet(context),
               ),
               _GroupHeader(
                 S.settingsGroupPoints,

@@ -148,6 +148,18 @@ class DayHistory {
     );
   }
 
+  DayHistory withLockedDays(Iterable<String> days) {
+    final merged = {...lockedDays, ...days}.toList()..sort();
+    if (merged.length == lockedDays.length) return this;
+    return DayHistory(
+      activatedOn: activatedOn,
+      days: this.days,
+      bonusDays: bonusDays,
+      lockedDays: merged,
+      highlights: highlights,
+    );
+  }
+
   DayHistory withUnlockedDay(String day) {
     return DayHistory(
       activatedOn: activatedOn,

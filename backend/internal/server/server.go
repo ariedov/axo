@@ -284,6 +284,7 @@ func defaultState(record *core.Record) {
 	record.Set("streakBonusEnabled", axo.DefaultStreakBonus)
 	record.Set("streakBonusMaxPoints", axo.DefaultStreakBonusMaxPoints)
 	record.Set("dayHighlightEnabled", axo.DefaultDayHighlight)
+	record.Set("autoLockPreviousDaysEnabled", axo.DefaultAutoLockPreviousDays)
 	record.Set("eveningReminderEnabled", axo.DefaultEveningReminder)
 	record.Set("eveningReminderHour", axo.DefaultEveningReminderHour)
 	record.Set("eveningReminderMinute", axo.DefaultEveningReminderMin)

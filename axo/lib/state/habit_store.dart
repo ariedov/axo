@@ -30,6 +30,7 @@ import '../data/parent_events_repository.dart';
 import '../data/parent_notifications.dart';
 import '../data/point_commands_repository.dart';
 import '../data/points_repository.dart';
+import '../data/previous_day_lock_settings.dart';
 import '../data/reminder_settings.dart';
 import '../data/reminders.dart';
 import '../data/strikes_repository.dart';
@@ -71,6 +72,7 @@ class HabitStore extends ChangeNotifier {
     GameLimitRepository? gameLimitRepo,
     CompletionBonusRepository? completionBonusRepo,
     DayHighlightSettingsRepository? dayHighlightSettingsRepo,
+    PreviousDayLockSettingsRepository? previousDayLockSettingsRepo,
     GameRecentsRepository? gameRecents,
     AchievementsRepository? achievementsRepo,
     TimerRepository? timerRepo,
@@ -95,6 +97,9 @@ class HabitStore extends ChangeNotifier {
            completionBonusRepo ?? InMemoryCompletionBonusRepository(),
        dayHighlightSettingsRepo =
            dayHighlightSettingsRepo ?? InMemoryDayHighlightSettingsRepository(),
+       previousDayLockSettingsRepo =
+           previousDayLockSettingsRepo ??
+           InMemoryPreviousDayLockSettingsRepository(),
        gameRecents = gameRecents ?? InMemoryGameRecentsRepository(),
        achievementsRepo = achievementsRepo ?? InMemoryAchievementsRepository(),
        timerRepo = timerRepo ?? InMemoryTimerRepository(),
@@ -123,6 +128,7 @@ class HabitStore extends ChangeNotifier {
   final GameLimitRepository gameLimitRepo;
   final CompletionBonusRepository completionBonusRepo;
   final DayHighlightSettingsRepository dayHighlightSettingsRepo;
+  final PreviousDayLockSettingsRepository previousDayLockSettingsRepo;
   final GameRecentsRepository gameRecents;
   final AchievementsRepository achievementsRepo;
   final TimerRepository timerRepo;
@@ -197,6 +203,8 @@ class HabitStore extends ChangeNotifier {
   bool streakBonusEnabled = AppConfig.defaultStreakBonusEnabled;
   int streakBonusMaxPoints = AppConfig.defaultStreakBonusMaxPoints;
   bool dayHighlightEnabled = AppConfig.defaultDayHighlightEnabled;
+  bool autoLockPreviousDaysEnabled =
+      AppConfig.defaultAutoLockPreviousDaysEnabled;
 
   /// Streak points included in the bonus returned by the latest [verify].
   int lastStreakBonus = 0;
@@ -345,6 +353,9 @@ class HabitStore extends ChangeNotifier {
     days = Map.of(todayLoad.days);
     tasks = todayLoad.current.tasks;
     _loadedDay = todayLoad.current.day;
+    final rolledOver =
+        todayLoad.previous != null &&
+        todayLoad.previous!.day.compareTo(todayStamp(now())) < 0;
     goals = await goalRepo.load();
     parentPassword = await parentAuth.read();
     onboardingComplete = await onboardingFlags.isComplete();
@@ -365,6 +376,7 @@ class HabitStore extends ChangeNotifier {
     await _loadGameLimit();
     await _loadCompletionBonus();
     await _loadDayHighlightSettings();
+    await _loadPreviousDayLockSettings();
     await _loadTimer();
     await _loadReminderSettings();
     await _loadSync();
@@ -374,6 +386,11 @@ class HabitStore extends ChangeNotifier {
       history = history.withDay(
         DayProgress.fromTasks(snapshot.day, snapshot.tasks),
       );
+    }
+    // The app was closed across midnight: the days that became previous
+    // while it was away lock now, like a live rollover would have locked them.
+    if (rolledOver && autoLockPreviousDaysEnabled) {
+      _applyLockedPreviousDays(fromDay: todayLoad.previous!.day);
     }
     await historyRepo.save(history);
     await _ensureActivated();
@@ -415,6 +432,9 @@ class HabitStore extends ChangeNotifier {
         DayProgress.fromTasks(snapshot.day, snapshot.tasks),
       );
     }
+    final autoLocked = autoLockPreviousDaysEnabled && previousDay != null
+        ? _applyLockedPreviousDays(fromDay: previousDay)
+        : 0;
     axo = (await axoRepo.load()).startingDay(today);
     await axoRepo.save(axo);
     await historyRepo.save(history);
@@ -422,6 +442,7 @@ class HabitStore extends ChangeNotifier {
     await _syncTodayHistory();
     _armDayTimer();
     await syncReminders();
+    if (autoLocked > 0) _scheduleUpload();
     notifyListeners();
   }
 
@@ -581,6 +602,16 @@ class HabitStore extends ChangeNotifier {
       DayHighlightSettingsSnapshot(enabled: dayHighlightEnabled),
     );
     notifyListeners();
+  }
+
+  Future<void> setAutoLockPreviousDaysEnabled(bool enabled) async {
+    if (enabled == autoLockPreviousDaysEnabled) return;
+    autoLockPreviousDaysEnabled = enabled;
+    await previousDayLockSettingsRepo.save(
+      PreviousDayLockSettingsSnapshot(enabled: autoLockPreviousDaysEnabled),
+    );
+    notifyListeners();
+    _scheduleUpload();
   }
 
   Future<void> setGameLimit({
@@ -1065,6 +1096,11 @@ class HabitStore extends ChangeNotifier {
     dayHighlightEnabled = (await dayHighlightSettingsRepo.load()).enabled;
   }
 
+  Future<void> _loadPreviousDayLockSettings() async {
+    autoLockPreviousDaysEnabled =
+        (await previousDayLockSettingsRepo.load()).enabled;
+  }
+
   Future<void> _prunePlays() async {
     final pruned = plays.pruned(now(), window: playLimitWindow);
     if (pruned.rounds.length == plays.rounds.length) return;
@@ -1515,6 +1551,43 @@ class HabitStore extends ChangeNotifier {
     history = next;
     await historyRepo.save(history);
     notifyListeners();
+    _scheduleUpload();
+  }
+
+  /// Every known day before today: task snapshots and history rollups.
+  Set<String> _previousDayStamps() {
+    final today = todayStamp(now());
+    bool isPrevious(String day) => day.compareTo(today) < 0;
+    return {
+      for (final day in days.keys)
+        if (isPrevious(day)) day,
+      for (final day in history.days.keys)
+        if (isPrevious(day)) day,
+    };
+  }
+
+  /// Locks previous days in [history] without saving; the caller persists.
+  /// With [fromDay], only days from that stamp on lock — the ones that just
+  /// became previous at a midnight rollover. Returns how many days locked.
+  int _applyLockedPreviousDays({String? fromDay}) {
+    final fresh = {
+      for (final day in _previousDayStamps())
+        if (fromDay == null || day.compareTo(fromDay) >= 0) day,
+    }.difference(history.lockedDays.toSet());
+    if (fresh.isEmpty) return 0;
+    history = history.withLockedDays(fresh);
+    return fresh.length;
+  }
+
+  /// Locks every previous day right now, whatever the automatic setting.
+  /// Returns how many days were newly locked.
+  Future<int> lockAllPreviousDays() async {
+    final locked = _applyLockedPreviousDays();
+    if (locked == 0) return 0;
+    await historyRepo.save(history);
+    notifyListeners();
+    _scheduleUpload();
+    return locked;
   }
 
   BackupSnapshot exportBackup() {
@@ -1542,6 +1615,7 @@ class HabitStore extends ChangeNotifier {
       streakBonusEnabled: streakBonusEnabled,
       streakBonusMaxPoints: streakBonusMaxPoints,
       dayHighlightEnabled: dayHighlightEnabled,
+      autoLockPreviousDaysEnabled: autoLockPreviousDaysEnabled,
       eveningReminderEnabled: eveningReminderEnabled,
       eveningReminderHour: eveningReminderHour,
       eveningReminderMinute: eveningReminderMinute,
@@ -2267,6 +2341,9 @@ class HabitStore extends ChangeNotifier {
       // raise a task the child has just sent back to pending.
       if (row.updatedBy == 'kid') continue;
       if (!isToday && remote != TaskStatus.verified) continue;
+      // A parent verification from the companion app overrides the lock:
+      // the lock stops the child marking a past day late, not the parent
+      // approving it.
       final task = _taskOn(row.taskId, isToday ? null : row.day);
       if (task == null) continue;
       if (remote.index <= task.status.index) continue;
@@ -2282,6 +2359,7 @@ class HabitStore extends ChangeNotifier {
           task.id,
           (item) => item.copyWith(status: TaskStatus.verified),
           day: isToday ? null : row.day,
+          ignoreLock: true,
         );
         if (isToday) {
           await _recordAxo(AxoAction.verify);
@@ -2361,6 +2439,11 @@ class HabitStore extends ChangeNotifier {
     );
     await dayHighlightSettingsRepo.save(
       DayHighlightSettingsSnapshot(enabled: snapshot.dayHighlightEnabled),
+    );
+    await previousDayLockSettingsRepo.save(
+      PreviousDayLockSettingsSnapshot(
+        enabled: snapshot.autoLockPreviousDaysEnabled,
+      ),
     );
     await achievementsRepo.save(snapshot.achievements);
     await timerRepo.save(snapshot.timer);
@@ -2547,9 +2630,12 @@ class HabitStore extends ChangeNotifier {
     String taskId,
     HabitTask Function(HabitTask task) change, {
     String? day,
+    bool ignoreLock = false,
   }) async {
     await ensureToday();
-    if (day != null && !_isToday(day) && history.lockedOn(day)) return;
+    if (!ignoreLock && day != null && !_isToday(day) && history.lockedOn(day)) {
+      return;
+    }
     if (_isToday(day)) {
       tasks = [
         for (final task in tasks)

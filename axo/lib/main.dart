@@ -28,6 +28,7 @@ import 'data/parent_event.dart';
 import 'data/parent_events_repository.dart';
 import 'data/point_commands_repository.dart';
 import 'data/points_repository.dart';
+import 'data/previous_day_lock_settings.dart';
 import 'data/game_plays.dart';
 import 'data/game_recents.dart';
 import 'data/push_messaging.dart';
@@ -142,6 +143,12 @@ Future<void> main() async {
       },
     ),
     dayHighlightSettingsRepo: LocalDayHighlightSettingsRepository(
+      (key) async => prefs.getString(key),
+      (key, value) async {
+        await prefs.setString(key, value);
+      },
+    ),
+    previousDayLockSettingsRepo: LocalPreviousDayLockSettingsRepository(
       (key) async => prefs.getString(key),
       (key, value) async {
         await prefs.setString(key, value);

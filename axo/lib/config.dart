@@ -19,6 +19,7 @@ class AppConfig {
   static const defaultCompletionBonusEnabled = true;
   static const defaultCompletionBonusPoints = 10;
   static const defaultDayHighlightEnabled = true;
+  static const defaultAutoLockPreviousDaysEnabled = true;
   static const dayHighlightMaxLength = 200;
   static const defaultStreakBonusEnabled = true;
   static const defaultStreakBonusMaxPoints = 20;

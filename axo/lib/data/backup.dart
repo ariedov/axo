@@ -31,6 +31,8 @@ class BackupSnapshot {
     this.streakBonusEnabled = AppConfig.defaultStreakBonusEnabled,
     this.streakBonusMaxPoints = AppConfig.defaultStreakBonusMaxPoints,
     this.dayHighlightEnabled = AppConfig.defaultDayHighlightEnabled,
+    this.autoLockPreviousDaysEnabled =
+        AppConfig.defaultAutoLockPreviousDaysEnabled,
     this.eveningReminderEnabled = AppConfig.defaultEveningReminderEnabled,
     this.eveningReminderHour = AppConfig.defaultEveningReminderHour,
     this.eveningReminderMinute = AppConfig.defaultEveningReminderMinute,
@@ -64,6 +66,7 @@ class BackupSnapshot {
   final bool streakBonusEnabled;
   final int streakBonusMaxPoints;
   final bool dayHighlightEnabled;
+  final bool autoLockPreviousDaysEnabled;
   final bool eveningReminderEnabled;
   final int eveningReminderHour;
   final int eveningReminderMinute;
@@ -106,6 +109,7 @@ class BackupSnapshot {
       'streakBonusEnabled': streakBonusEnabled,
       'streakBonusMaxPoints': streakBonusMaxPoints,
       'dayHighlightEnabled': dayHighlightEnabled,
+      'autoLockPreviousDaysEnabled': autoLockPreviousDaysEnabled,
       'eveningReminderEnabled': eveningReminderEnabled,
       'eveningReminderHour': eveningReminderHour,
       'eveningReminderMinute': eveningReminderMinute,
@@ -178,6 +182,9 @@ class BackupSnapshot {
       dayHighlightEnabled:
           data['dayHighlightEnabled'] as bool? ??
           AppConfig.defaultDayHighlightEnabled,
+      autoLockPreviousDaysEnabled:
+          data['autoLockPreviousDaysEnabled'] as bool? ??
+          AppConfig.defaultAutoLockPreviousDaysEnabled,
       eveningReminderEnabled:
           data['eveningReminderEnabled'] as bool? ??
           AppConfig.defaultEveningReminderEnabled,

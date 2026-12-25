@@ -764,6 +764,30 @@ class S {
     'Введи пароль, щоб розблокувати день',
     'Enter the password to unlock the day',
   );
+  static String get autoLockPreviousDays =>
+      _t('Автоблокування минулих днів', 'Auto-lock past days');
+  static String get autoLockPreviousDaysSubtitle =>
+      _t('Щоночі о 00:00', 'Every night at midnight');
+  static String get autoLockPreviousDaysHint => _t(
+    'Коли настає новий день, кожен попередній день блокується: завдання за нього не можна відзначити чи підтвердити, доки мама чи тато не розблокують його вручну.',
+    'When a new day starts, every previous day is locked: its tasks cannot be marked or confirmed until a parent unlocks that day.',
+  );
+  static String get autoLockPreviousDaysSaved =>
+      _t('Налаштування блокування збережено', 'Lock settings saved');
+  static String get lockAllPreviousDays =>
+      _t('Заблокувати всі попередні дні', 'Lock all previous days');
+  static String get lockAllPreviousDaysTitle =>
+      _t('Заблокувати всі попередні дні?', 'Lock all previous days?');
+  static String get lockAllPreviousDaysBody => _t(
+    'Кожен попередній день буде заблоковано: завдання за них не можна буде відзначити чи підтвердити. Розблокувати день зможуть лише мама чи тато.',
+    'Every previous day will be locked: tasks on those days cannot be marked or confirmed. Only a parent can unlock a day.',
+  );
+  static String lockAllPreviousDaysDone(int count) =>
+      _t('Заблоковано попередніх днів: $count', 'Previous days locked: $count');
+  static String get lockAllPreviousDaysNone => _t(
+    'Усі попередні дні вже заблоковано',
+    'All previous days are already locked',
+  );
 
   static List<String> get weekdays => isEnglish
       ? const ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
